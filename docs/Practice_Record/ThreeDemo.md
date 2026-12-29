@@ -1,188 +1,66 @@
 ---
-sidebar_position: 4
+sidebar_label: React Three Fiber 星空
+description: 使用 React Three Fiber 的 Canvas、Points、useFrame 和 delta 实现星空，控制点数与动画成本。
 ---
 
-# Three.js 实践
+# 把旧首页的星空拆成一个组件
 
-通过对 Three 基础概念的了解，来实现一个基础的 demo。[React Three Fiber](https://docs.pmnd.rs/react-three-fiber/getting-started/introduction)是最近很热门的库，提供了 React 中使用 Three.js 的能力，并且提供了丰富的 hook 支持，使得我们能快速建立 Three.js 场景。
+这是博客早期一次首页实验。那时想给原生文档首页加一点空间感，于是用点云做了一层缓慢旋转的星空。现在首页已经换成静态插画，当时的实现仍然值得拆出来看。
 
-## 一个炫酷的首页
+![早期博客的星空背景演示](/img/video.gif)
 
-这是最初根据 Docusaurus 模板修改得到的文档首页，略显平淡，尝试用 Three.js 为页面添加一点炫酷的特效
+## 一颗星需要几个数
 
-![这是图片](/img/web.png "Magic Gardens")
+一个点有 x、y、z 三个分量，2000 颗星需要 6000 个数。数组长度用 `count * 3` 计算，避免末尾剩下一个不完整的点。原项目有两组远近星点，下面只留一组，方便调试。示例沿用本站的 React 17、Three.js 0.138.0 和 `@react-three/fiber` 7.0.26。
 
-首先，引入 React Three Fiber:
+```jsx
+import React, { useMemo, useRef } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
 
-```javascript
-import React, { useState, useRef } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { Points, PointMaterial } from "@react-three/drei";
-import * as random from "maath/random/dist/maath-random.esm";
-```
+function Stars({ count = 2000 }) {
+  const ref = useRef()
+  const positions = useMemo(() => {
+    const points = new Float32Array(count * 3)
+    for (let i = 0; i < points.length; i++) {
+      points[i] = (Math.random() - 0.5) * 6
+    }
+    return points
+  }, [count])
 
-定义初始画布，Canvas 就是搭建 3D 场景的画布。
+  useFrame((_, delta) => {
+    if (ref.current) ref.current.rotation.y += Math.min(delta, 0.1) * 0.06
+  })
 
-```javascript
-export default function BackGround() {
   return (
-    <Canvas camera={{ position: [0, 0, 1] }}>
-      <Stars />
-    </Canvas>
-  );
+    <points ref={ref}>
+      <bufferGeometry>
+        <bufferAttribute attachObject={['attributes', 'position']}
+          args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial size={0.018} color="#c7dfff" />
+    </points>
+  )
 }
-```
 
-定义星光元素，随机生成点：
-
-```javascript
-function Stars(props) {
-  const ref = useRef();
-  const [sphere] = useState(() =>
-    random.inSphere(new Float32Array(5000), { radius: 1.5 })
-  );
-  useFrame((state, delta) => {
-    ref.current.rotation.x -= delta / 10;
-    ref.current.rotation.y -= delta / 15;
-  });
+export default function StarField() {
   return (
-    <group rotation={[0, 0, Math.PI / 4]}>
-      <Points
-        ref={ref}
-        positions={sphere}
-        stride={3}
-        frustumCulled={false}
-        {...props}
-      >
-        <PointMaterial
-          transparent
-          color="#ffa0e0"
-          size={0.005}
-          sizeAttenuation={true}
-          depthWrite={false}
-        />
-      </Points>
-    </group>
-  );
-}
-```
-
-普通的 React 组件，定义一些文字和操作按钮：
-
-```javascript
-import React from "react";
-import Link from "@docusaurus/Link";
-import "./styles.css";
-
-export default function Overlay() {
-  return (
-    <div
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        width: "100%",
-        height: "500px",
-      }}
-    >
-      <div
-        style={{
-          position: "absolute",
-          top: "250px",
-          left: "50%",
-          transform: "translate3d(-50%,-50%,0)",
-        }}
-        className="title"
-      >
-        <h1
-          style={{
-            margin: 0,
-            padding: 0,
-            fontSize: "8em",
-            fontWeight: 500,
-            letterSpacing: "-0.05em",
-          }}
-        >
-          前端记录小站
-        </h1>
-      </div>
-      <div className="buttons">
-        <Link className="button button--secondary button--lg" to="/docs/intro">
-          开始浏览 ⏱️
-        </Link>
-      </div>
+    <div style={{ height: 320, background: '#09142b' }}>
+      <Canvas camera={{ position: [0, 0, 5] }} dpr={[1, 1.5]}>
+        <Stars />
+      </Canvas>
     </div>
-  );
+  )
 }
 ```
 
-相关的 css 样式：
+这个简化例子把点均匀撒在立方体里，旧版使用球形分布。想分辨两者，可以暂停旋转，从正面和斜上方各看一次轮廓。
 
-```css
-@import url("https://rsms.me/inter/inter.css");
+## 为什么不用固定角度
 
-* {
-  box-sizing: border-box;
-}
+[useFrame](https://r3f.docs.pmnd.rs/api/hooks#useframe) 提供以秒为单位的帧间隔。乘以每秒角速度，在 60 Hz 和 120 Hz 屏幕上，转过相同角度所需的时间会更接近。示例把长时间切后台后的第一帧限制在 0.1 秒，主动放弃补齐离开时的转动。
 
-.custom-header {
-  width: 100%;
-  height: 500px;
-  overscroll-behavior-y: none;
-  font-family: "Inter var", sans-serif;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  color: #ddd;
-  background: #12071f;
-}
+## 让背景服从阅读
 
-.custom-header > a {
-  pointer-events: all;
-  color: #ddd;
-  text-decoration: none;
-}
+把正文和导航放在画布外。用户偏好减少动态效果时直接显示静态背景。若要持续绘制，分别试验点数、像素比和透明层数量，先找出哪一项影响滚动和输入。
 
-.custom-header > svg {
-  fill: #ddd;
-}
-
-.title > h1 {
-  background: linear-gradient(30deg, #c850c0, #ffcc70);
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.custom-header .buttons {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: absolute;
-  top: 420px;
-  left: 50%;
-  z-index: 999;
-  transform: translateX(-86px);
-}
-```
-
-把两者组合利用绝对定位组合起来：
-
-```javascript
-import React from "react";
-import BackGround from "./BackGround";
-import Overlay from "./Overlay";
-
-export default function Headers() {
-  return (
-    <div className="custom-header">
-      <BackGround />
-      <Overlay />
-    </div>
-  );
-}
-```
-
-看看改造后首页, 加上星空背景后是不是炫酷了很多：
-![这是图片](/img/video.gif "Magic Gardens")
-
-想要真正把Three.js用好还是很难的，不仅是其本身的操作比较复杂，而且还需要丰富的图形学知识储备，但是我们可以逐渐学习用其做一些简单的特效，让我们的页面变得更炫酷。
-
+本项目保留了 `src/components/ThreeComponent/BackGround.js` 的早期实现。关于后来为什么换掉它，见 [一个技术博客还需要 3D 首页吗](/blog/quiet-home)。

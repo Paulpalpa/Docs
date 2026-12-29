@@ -1,254 +1,63 @@
 ---
-sidebar_position: 4
+sidebar_label: Kubernetes 排障
+description: 从 Deployment、Pod、Service、EndpointSlice 和探针出发排查静态站的部署问题。
 ---
 
-# K8S学习
+# Kubernetes 中一次请求为什么到不了页面
 
-## 一、核心架构与组件
-### 1.1 架构图解
-- **控制平面**：
-  - kube-apiserver：统一入口，支持nftables替代iptables（v1.29+）
-  - etcd：分布式键值存储，推荐v3.5+
-  - kube-scheduler：支持CEL表达式调度策略（v1.28+）
-  - kube-controller-manager：集成ValidatingAdmissionPolicy（v1.27+）
-- **数据平面**：
-  - kubelet：支持节点级资源限制（v1.28+）
-  - kube-proxy：默认使用nftables（v1.29+）
-  - containerd：v1.7.13+，支持镜像加速
+同一份镜像在本地能打开，放进集群之后却出现 503。先画出流量路径，再考虑该看哪一条日志。下面用一个假想的 notes 服务说明，命令中的命名空间和资源名按自己的测试环境替换。
 
-### 1.2 核心组件对比
-| 组件        | 版本要求 | 关键特性                          |
-|-------------|----------|-----------------------------------|
-| Kubernetes  | ≥1.28    | Sidecar容器支持、CRD验证规则优化  |
-| KubeSphere  | v4.1.2   | LuBan微内核架构、多云统一管理     |
-| Rancher     | 2.7.5    | Longhorn存储集成、Fleet GitOps    |
+## 两条线索
 
-## 二、资源对象详解
-### 2.1 核心资源清单
+- **谁负责让容器运行**。Deployment 管理 ReplicaSet，后者维持期望数量的 Pod。调度器为 Pod 选择节点，节点上的 kubelet 协调容器运行。
+- **谁把请求送过去**。外部流量可能先到网关或 Ingress，再到 Service。带选择器的 Service 通过标签找到后端，对应端点可在 EndpointSlice 中查看。
+
+## 对照四个容易写错的字段
+
+下面是一个 Service 示例，假设同一命名空间的 Pod 已有 `app: notes` 标签，容器里的 Web 服务确实监听 80。
+
 ```yaml
-# Deployment示例（支持HPA/VPA）
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
 metadata:
-  name: web-app
+  name: notes
+  namespace: demo
 spec:
-  replicas: 3
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-  template:
-    spec:
-      containers:
-      - name: nginx
-        image: nginx:1.25
-        resources:
-          requests:
-            cpu: "100m"
-            memory: "128Mi"
-          limits:
-            cpu: "500m"
-            memory: "512Mi"
+  selector:
+    app: notes
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
 ```
 
-### 2.2 高级资源对象
-- **CustomResourceDefinition (CRD)**：
-  ```yaml
-  apiVersion: apiextensions.k8s.io/v1
-  kind: CustomResourceDefinition
-  metadata:
-    name: crontabs.stable.example.com
-  spec:
-    group: stable.example.com
-    versions:
-    - name: v1
-      served: true
-      storage: true
-      schema:
-        openAPIV3Schema:
-          type: object
-          properties:
-            spec:
-              type: object
-              properties:
-                cronSpec:
-                  type: string
-                image:
-                  type: string
-  ```
+客户端通过 Service 访问 8080，流量转到后端的 80。配置了 `containerPort` 也不会自动让应用开始监听端口。若选择器选错标签，再多副本也可能找不到可用后端。
 
-## 三、网络与存储
-### 3.1 网络模型
-- **CNI插件对比**：
-  | 插件       | 适用场景                  | 性能特点              |
-  |------------|---------------------------|-----------------------|
-  | Cilium     | 微服务、eBPF加速          | 10Gbps+吞吐量         |
-  | Calico     | 跨云网络、网络策略        | 低延迟、高扩展性      |
-- **Service Mesh**：
-  - Istio 1.18+：支持nftables集成
-  - Linkerd 2.14：零信任安全模型
+## 先用只读命令缩小范围
 
-### 3.2 存储方案
-- **主流方案对比**：
-  | 方案       | 适用场景              | 性能优势              |
-  |------------|-----------------------|-----------------------|
-  | OpenEBS   | 本地存储、开发测试    | 100k IOPS             |
-  | Ceph       | 共享存储、生产环境    | 500k IOPS、三副本     |
-  | Rook       | 云原生存储编排        | 自动化运维、跨云支持  |
-- **PV配置示例**：
-  ```yaml
-  apiVersion: v1
-  kind: PersistentVolume
-  metadata:
-    name: ceph-pv
-  spec:
-    capacity:
-      storage: 100Gi
-    accessModes:
-    - ReadWriteOnce
-    cephfs:
-      monitors:
-      - 10.0.0.1:6789
-      - 10.0.0.2:6789
-      user: admin
-      secretRef:
-        name: ceph-secret
-  ```
+在已授权的测试集群中先确认当前上下文和命名空间。
 
-## 四、高可用与安全
-### 4.1 高可用部署
-- **控制平面**：
-  - 3节点etcd集群，使用RAFT协议
-  - kube-apiserver负载均衡（HAProxy/Nginx）
-- **计算平面**：
-  ```yaml
-  # PodDisruptionBudget示例
-  apiVersion: policy/v1
-  kind: PodDisruptionBudget
-  metadata:
-    name: web-pdb
-  spec:
-    minAvailable: 2
-    selector:
-      matchLabels:
-        app: web
-  ```
-
-### 4.2 安全实践
-- **Pod Security Admission**：
-  ```yaml
-  # 命名空间标签配置
-  apiVersion: v1
-  kind: Namespace
-  metadata:
-    name: restricted-ns
-    labels:
-      pod-security.kubernetes.io/enforce: restricted
-      pod-security.kubernetes.io/enforce-version: v1.25
-  ```
-- **Secret管理**：
-  - 使用Sealed Secrets加密
-  - 集成Vault 1.12+
-
-## 五、监控与日志
-### 5.1 监控体系
-- **Prometheus Stack**：
-  ```yaml
-  # ServiceMonitor示例
-  apiVersion: monitoring.coreos.com/v1
-  kind: ServiceMonitor
-  metadata:
-    name: web-monitor
-  spec:
-    selector:
-      matchLabels:
-        app: web
-    endpoints:
-    - port: web
-      interval: 30s
-  ```
-- **Grafana仪表盘**：
-  - 推荐使用KubeSphere内置模板
-
-### 5.2 日志管理
-- **Loki部署架构**：
-  ![Loki Architecture](<FILE_START>file-imagination<FILE_END>)
-  ```yaml
-  # Loki配置示例（Simple Scalable）
-  loki:
-    enabled: true
-    架构模式: SimpleScalable
-    存储:
-      type: s3
-      s3:
-        endpoint: minio.loki:9000
-        access_key_id: admin
-        secret_access_key: password
-  ```
-
-## 六、故障排查与优化
-### 6.1 常用诊断命令
 ```bash
-# 检查Pod状态
-kubectl get pods -o wide --field-selector status.phase=Running
-
-# 调试Pod
-kubectl debug -it mypod --image=busybox
-
-# 网络连通性测试
-kubectl exec -it debug-pod -- curl -v http://service-name:80
+kubectl config current-context
+kubectl -n demo get deployment notes
+kubectl -n demo rollout status deployment/notes --timeout=30s
+kubectl -n demo get pods -l app=notes -o wide
+kubectl -n demo get service notes -o yaml
+kubectl -n demo get endpointslices -l kubernetes.io/service-name=notes
 ```
 
-### 6.2 自动扩缩容配置
-- **HPA配置**：
-  ```yaml
-  apiVersion: autoscaling/v2
-  kind: HorizontalPodAutoscaler
-  metadata:
-    name: web-hpa
-  spec:
-    scaleTargetRef:
-      apiVersion: apps/v1
-      kind: Deployment
-      name: web
-    minReplicas: 2
-    maxReplicas: 10
-    metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 70
-  ```
+| 观察 | 下一步 |
+| --- | --- |
+| Pod 一直 Pending | 查看 Pod 事件中的调度、资源和存储信息 |
+| 容器反复重启 | 查看退出原因与上一次容器日志，检查启动和存活探针 |
+| Running 但未 Ready | 核对就绪探针的端口、路径和应用启动时间 |
+| 有就绪端点但外部仍失败 | 核对服务端口、网关路径、域名以及网络策略 |
+| 首页正常，懒加载失败 | 对照新旧 Pod 的构建号和资源路径 |
 
-## 七、最佳实践
-### 7.1 版本升级策略
-1. 先升级控制平面（间隔≥1小时）
-2. 再升级节点组件（每次≤1/3节点）
-3. 验证关键组件（etcd、apiserver）
+就绪探针决定是否适合接收流量，存活探针持续失败可能触发重启。启动探针让慢启动容器有机会先完成初始化。把不稳定的外部依赖塞进存活探针，容易引发不必要的重启。
 
-### 7.2 成本优化
-- 使用Kubecost监控资源开销
-- 配置Spot实例自动缩容策略
-- 存储使用分级生命周期管理
+## 升级时别只看副本数
 
-## 八、2025年新特性
-### 8.1 Kubernetes 1.29
-- **核心更新**：
-  - 弃用iptables，全面转向nftables
-  - ValidatingAdmissionPolicy支持CRD验证
-  - 混合版本代理支持滚动升级
+滚动发布期间两版 Pod 可能并存。若 HTML 来自新版，脚本请求被送到旧版，可能出现偶发 404。检查 [静态资源的保留策略](/blog/release-window)，再判断是否真的需要扩容。
 
-### 8.2 生态工具
-- **k0rdent**：AI驱动的预测性运维
-- **Lens 5.0**：集成ChatGPT辅助诊断
-- **Rook 2.0**：支持Ceph Quincy版本
-
----
-
-**附录**：
-1. [Kubernetes官方文档](https://kubernetes.io/docs/home/)
-2. [KubeSphere最佳实践](https://kubesphere.io/docs/)
-3. [Loki部署指南](https://grafana.com/docs/loki/latest/)
+进一步阅读 [Deployment](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)、[Service](https://kubernetes.io/docs/concepts/services-networking/service/) 与 [探针](https://kubernetes.io/docs/concepts/workloads/pods/probes/)。

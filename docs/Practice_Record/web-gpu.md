@@ -1,126 +1,65 @@
 ---
-sidebar_position: 11
+sidebar_label: WebGPU
+description: 检查 GPU 适配器和设备，配置 canvas 并提交一次清屏命令，处理不可用和设备丢失。
 ---
 
+# WebGPU 从能力检测到第一帧
 
-# WebGPU 学习笔记
+画三角形前，先让画布变成指定的蓝色。这个实验能单独验证适配器、设备、画布格式和命令提交。第一次就把纹理、顶点数据和着色器全部接进来，黑屏后很难判断错在哪里。
 
-## 一、核心概念与优势
-### 1.1 WebGPU 背景
-- **目标**：为Web提供现代GPU计算能力，替代传统WebGL，支持实时光线追踪、通用计算等高级功能。
-- **设计理念**：基于Vulkan、Metal、DirectX 12等原生API，提供跨平台、低开销的统一接口。
-- **W3C标准**：由GPU for the Web工作组维护，2025年7月发布Candidate Recommendation Draft。
+## 先准备降级路径
 
-### 1.2 核心优势
-- **性能提升**：
-  - 实时光线追踪：单帧渲染时间从120ms降至35ms（NVIDIA OptiX算法）。
-  - 内存带宽优化：GPUDirect技术使显存带宽利用率从68%提升至92%。
-- **跨平台兼容性**：支持Windows、macOS、移动端，渲染一致性达98.7%。
-- **资源管理**：动态LOD技术降低移动端渲染量至35%，显存占用减少58%。
+在本地开发服务器或 HTTPS 页面放置 `<canvas id="gpu" width="480" height="240"></canvas>`，旁边准备 `<p id="status"></p>`。在模块脚本中执行以下代码。
 
-## 二、API 架构与关键组件
-### 2.1 设备与适配器
-- **GPUAdapter**：代表物理GPU设备，通过`navigator.gpu.requestAdapter()`获取。
-- **GPUDevice**：管理GPU资源，创建渲染管线、缓冲区、纹理等。
-  ```javascript
-  const adapter = await navigator.gpu.requestAdapter();
-  const device = await adapter.requestDevice();
-  ```
+```js
+async function paint(canvas, status) {
+  if (!navigator.gpu) return '当前环境没有 WebGPU'
+  const adapter = await navigator.gpu.requestAdapter()
+  if (!adapter) return '没有可用的适配器'
+  const context = canvas.getContext('webgpu')
+  if (!context) return '无法创建 WebGPU 画布'
 
-### 2.2 渲染管线
-- **GPURenderPipeline**：定义渲染流程，包括顶点着色器、片段着色器、混合模式等。
-  ```javascript
-  const pipeline = device.createRenderPipeline({
-    vertexStage: {
-      module: device.createShaderModule({ code: vertexShaderCode }),
-      entryPoint: 'main'
-    },
-    fragmentStage: {
-      module: device.createShaderModule({ code: fragmentShaderCode }),
-      entryPoint: 'main'
-    },
-    primitiveTopology: 'triangle-list'
-  });
-  ```
+  const device = await adapter.requestDevice()
+  device.lost.then(info => {
+    status.textContent = '设备已失效，需重建资源或切换静态图。' + info.message
+  })
+  context.configure({
+    device,
+    format: navigator.gpu.getPreferredCanvasFormat(),
+  })
 
-### 2.3 着色器语言（WGSL）
-- **WGSL**：WebGPU Shading Language，类似GLSL但更简洁。
-  ```wgsl
-  [[stage(vertex)]]
-  fn main() -> [[builtin(position)]] vec4<f32> {
-      var pos = vec2<f32>(-0.5, -0.5);
-      return vec4<f32>(pos, 0.0, 1.0);
-  }
-  ```
+  const encoder = device.createCommandEncoder()
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [{
+      view: context.getCurrentTexture().createView(),
+      clearValue: { r: 0.04, g: 0.18, b: 0.55, a: 1 },
+      loadOp: 'clear',
+      storeOp: 'store',
+    }],
+  })
+  pass.end()
+  device.queue.submit([encoder.finish()])
+  return '已提交清屏命令'
+}
 
-## 三、开发环境与工具链
-### 3.1 引擎支持
-- **Babylon.js**：
-  - 使用`WebGPURenderer`实现高性能渲染。
-  - 示例：百万级点云渲染，帧率从15fps提升至60fps。
-  ```javascript
-  const renderer = new BABYLON.WebGPURenderer(canvas);
-  await renderer.init();
-  ```
+const status = document.querySelector('#status')
+paint(document.querySelector('#gpu'), status)
+  .then(message => { status.textContent = message })
+  .catch(error => { status.textContent = error.message })
+```
 
-- **Three.js**：
-  - 集成WebGPU，支持计算着色器（如流体模拟）。
-  ```javascript
-  const renderer = new THREE.WebGPURenderer();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  ```
+浏览器暴露了接口，[requestAdapter](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter) 仍可能返回空。命令提交成功也不等于已经显示在屏幕上，实际检查画布颜色，再看控制台有没有校验信息。
 
-### 3.2 调试工具
-- **WebGPU Inspector**：
-  - 功能：记录GPU命令、检查纹理/缓冲区、生成回放文件。
-  - 安装：Chrome Web Store搜索“WebGPU Inspector”。
-  ```javascript
-  // 在开发者工具中启用WebGPU Inspector面板
-  ```
+## 画三角形还缺什么
 
-- **WebGPU Recorder**：
-  - 生成独立HTML文件，用于离线调试和bug报告。
+清屏使用附件的加载操作，不需要绘制管线。要画三角形，再加以下几项。
 
-## 四、性能优化实践
-### 4.1 内存管理
-- **动态LOD**：根据距离调整模型精度，移动端渲染量降低至35%。
-- **分层渲染管线**：将场景分解为几何、材质、光照层，显存占用减少58%。
+1. 通过 `createShaderModule` 创建 WGSL 模块。在 `@vertex` 入口返回带 `@builtin(position)` 的裁剪空间坐标，`@fragment` 返回目标颜色。
+2. 创建渲染管线，配置 `vertex`、`fragment` 和 `primitive`，颜色目标格式要和画布一致。
+3. 在 `pass.end()` 前绑定管线并调用 `pass.draw(3)`。每一帧重新取当前纹理视图。
 
-### 4.2 多线程调度
-- **自适应线程池**：动态分配渲染线程，CPU利用率稳定在75%-85%。
-  ```javascript
-  // 使用Web Worker分配渲染任务
-  const worker = new Worker('render-worker.js');
-  worker.postMessage({ canvas: offscreenCanvas }, [offscreenCanvas]);
-  ```
+## 性能问题先分清在测什么
 
-### 4.3 事件处理
-- **EventLoop机制**：输入延迟压缩至8ms以内，支持120Hz响应速度。
+`performance.now()` 包围 `queue.submit` 测到的主要是 CPU 提交过程。要研究 GPU 执行时间，先看设备支持的特性，再决定是否使用时间戳查询。把像素比、分辨率、硬件和回读次数写进记录，避免把某张显卡的结果当成通用速度。
 
-## 五、应用场景与案例
-### 5.1 虚拟室内设计
-- **实时光线追踪**：设计师实时观察光线反射、折射效果，单帧渲染时间35ms。
-- **跨平台协作**：Windows、macOS、移动端渲染一致性达98.7%。
-
-### 5.2 游戏开发
-- **3D游戏**：结合Three.js/Babylon.js实现复杂场景，支持VR/AR交互。
-- **物理模拟**：GPU加速流体动力学，计算速度提升100倍。
-
-### 5.3 机器学习
-- **Web LLM**：在浏览器中运行大语言模型，无需服务器支持。
-- **TensorFlow.js集成**：利用WebGPU进行模型训练和推理。
-
-## 六、未来展望
-### 6.1 规范扩展
-- **WebGPU 2.0**：计划引入跨平台光线追踪着色器标准。
-- **AI驱动优化**：建立渲染资源预测模型，动态调整资源分配。
-
-### 6.2 行业影响
-- **市场预测**：IDC预计2027年WebGPU占据云端3D渲染市场65%。
-- **成本降低**：设计软件迭代成本减少30%，实时协作效率提升。
-
-## 七、学习资源
-- **官方文档**：[W3C WebGPU规范](https://www.w3.org/TR/webgpu/)
-- **教程**：[WebGPU入门教程（CSDN）](https://blog.csdn.net/qq_41456316/article/details/128959987)
-- **案例库**：[Google Chrome Labs WebGPU示例](https://github.com/austinEng/webgpu-samples)
-
+[设备丢失](https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/lost) 后，原设备创建的资源需要重建。静态博客可以直接回退为图片。管线语法可以对照 [WGSL 规范](https://www.w3.org/TR/WGSL/)。

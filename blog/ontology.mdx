@@ -1,0 +1,104 @@
+---
+slug: ontology
+title: 本体建模，从一条连线开始
+date: 2026-12-29T02:00:00
+description: 同样一条箭头，为什么有时代表调用，有时代表读写？从一个订单系统入手，理清对象和关系。
+tags: [本体建模]
+image: /img/ontology.webp
+---
+
+把「订单服务 → 支付服务」写在白板上，后端同事读成「订单调用支付」，做数据分析的同事却读成「订单数据流向支付」。如果支付结果沿原路返回，要不要再画一根箭头？
+
+<!--truncate-->
+
+import RelationLab from '@site/src/components/GraphExamples/RelationLab';
+
+先把要回答的问题写清楚。假设支付服务今晚停机，值班同事想知道 **哪些服务直接调用它**。那就让箭头从调用方指向被调用方，返回值沿原连接返回，不额外画边。只有支付服务另起一次请求通知订单服务，才值得再加一条反向调用。
+
+一张图的读法，往往从第一个问题就定下来了。
+
+## 先写三句话
+
+- 订单服务和支付服务都是服务。
+- 订单服务调用支付服务。
+- 订单服务把订单写入订单库。
+
+在这里，**本体（Ontology）** 是对这个领域里有哪些概念、概念之间的关系和含义的明确约定。它让不同的人、程序和模型有机会按同一套规则理解这三句话。
+
+| 层次 | 这个例子里有什么 | 容易混淆的地方 |
+| --- | --- | --- |
+| 类 | 服务 Service、数据库 Database | 同一个类可以有很多实例 |
+| 实例 | 订单服务 order、支付服务 payment、订单库 ordersDb | 名称能改，稳定 ID 用来指向同一个对象 |
+| 关系 | 调用 calls、写入 writes | 一条线到底表示什么，取决于关系的定义 |
+| 数据属性 | 显示名称、创建时间 | 「负责人」若也要独立查询，可以建成对象再关联 |
+
+我会把这份约定和具体事实分开维护。约定说「服务可以调用服务」，事实说「订单服务调用支付服务」。一旦把后一句误写成所有服务都必须调用支付，后续每张架构图都会被迫多出许多假边。
+
+## 在编辑器里试一试
+
+这张图只记录不同组件之间的关系。我们规定 `calls` 的两端都是服务，`writes` 从服务指向数据库。切换下面三个选项，试试让订单服务「调用」订单库，再把关系改成「写入」。
+
+<RelationLab />
+
+再试一次，把起点换成支付服务，终点换成订单服务，关系选「调用」。校验照样通过。**类型约束能判断一句话是否符合约定，却无法证明生产环境真的发出了这次请求。** 后者还得查调用日志、接口契约或代码。
+
+做产品时，这两种状态应该分开显示。前者可以在拖线时直接拦截，后者适合保留为「待确认」，附上证据来源。
+
+## 换成机器可以读的事实
+
+在 [RDF 的图模型](https://www.w3.org/TR/rdf11-concepts/#section-triples) 中，一条事实可以写成主语、谓语、宾语组成的三元组。下面用 Turtle 语法表示刚才的三句话。分号表示下一行继续描述同一个主语，`a` 表示它属于哪个类。
+
+```text
+@prefix ex: <https://example.org/architecture/> .
+
+ex:order a ex:Service ;
+    ex:calls ex:payment ;
+    ex:writes ex:ordersDb .
+
+ex:payment a ex:Service .
+ex:ordersDb a ex:Database .
+```
+
+现在可以精确地问「谁直接调用支付服务」。在支持 SPARQL 的图数据库里导入这段数据，执行下面的查询。
+
+```text
+PREFIX ex: <https://example.org/architecture/>
+
+SELECT DISTINCT ?caller WHERE {
+  ?caller a ex:Service .
+  ?caller ex:calls ex:payment .
+}
+```
+
+结果只有 `ex:order`。如果再加一条「网关调用订单服务」，网关仍然不会出现在这份结果里，因为问题只问直接调用方。排查故障时，想沿多跳依赖找影响范围，可以把第二个三元组的谓语换成 [属性路径](https://www.w3.org/TR/sparql11-query/#propertypaths) `ex:calls+`。这时要留意环路，还要另外判断缓存、降级和重试会不会改变实际影响。
+
+## 一个容易踩的坑，推理和校验的区别
+
+假设在本体里声明 `calls` 的值域为 `Service`。有人录入一条错误事实，订单服务调用订单库。系统会拒绝吗？
+
+按 [OWL 2 的定义域与值域语义](https://www.w3.org/TR/owl2-primer/#Domain_and_Range_Restrictions)，推理器可以据此推断订单库也是一个服务。若没有声明服务与数据库互斥，这两个类型可以共存。即使明确互斥，推理发现知识不一致和编辑器拒绝一次保存，仍然是两个步骤。
+
+还有一种情况，图里没写谁调用支付。在开放世界假设下，记录缺失时，答案可能只是「还不知道」。把它显示为「没有任何依赖」，值班同事就有可能做出错误判断。
+
+如果目标是检查提交的数据，可以单独写一份 [SHACL 形状约束](https://www.w3.org/TR/shacl/#ClassConstraintComponent)。下面只演示 `calls` 两端的类型检查。
+
+```text
+@prefix ex: <https://example.org/architecture/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:CallShape a sh:NodeShape ;
+    sh:targetSubjectsOf ex:calls ;
+    sh:class ex:Service ;
+    sh:property [
+        sh:path ex:calls ;
+        sh:class ex:Service
+    ] .
+```
+
+把前面的事实作为数据图，这段规则作为形状图，关闭额外的 OWL 推理。原数据通过。再加入 `ex:order ex:calls ex:ordersDb .`，目标只有数据库类型，校验会报告违规。若事先已把值域推理得到的服务类型写回图里，结果就可能不同。所以，做校验时也得说清楚输入是哪一份数据。
+
+## 最后再决定要画些什么
+
+把订单服务移到右上角，三元组不会变。把 `writes` 换成 `calls`，即使两端像素位置完全不动，表达的事实也变了。
+
+这给前端留下一个很实用的分界。用业务 ID 保存事实，用同一个 ID 关联画布布局。接下来可以在 [X6 示例](/blog/x6-layout) 里动手试试，或把刚才的关系约束交给 [AI 提案校验器](/blog/ai-graph-patch)。

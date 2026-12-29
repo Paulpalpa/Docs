@@ -1,137 +1,59 @@
 ---
-sidebar_position: 5
+sidebar_label: CSS 立体旋转
+description: 通过经线、透视和 preserve-3d 理解 CSS 三维变换，附可运行的 HTML 示例。
 ---
 
-# CSS3 画一个旋转的球体
+# 用 CSS 画一个旋转的线框球
 
-如何用 CSS3 实现一个 3D 场景，核心在于 CSS3 支持的 preserve-3d 属性。
+如下图，球面其实由一组圆环组成。每个圆环都穿过球心，差别仅在绕 Y 轴转了多少度。
 
-## 简单示例：旋转的球体
+![早期 CSS 线框球旋转效果](/img/sphere.gif)
 
-首先定义 Html 所需的元素：
+## 先把圆环摆成立体
+
+把这段代码存成 HTML，用浏览器打开。圆环数量取 12，角度间隔为 15°。一个圆环转到 180° 就和原平面重合，所以只需要铺满半圈。
 
 ```html
-<div class="star">
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-  <div class="star-line"></div>
-</div>
-```
-
-然后是 css 部分：
-
-```css
+<div class="stage" aria-hidden="true"><div class="sphere"></div></div>
 <style>
-        * {
-            margin: 0;
-            padding: 0
-        }
-
-        html,
-        body {
-            height: 100%;
-            padding: 0;
-            margin: 0;
-            background: black;
-            perspective: 1000px;
-            overflow: hidden;
-            background-size: 100% auto;
-        }
-
-        .box {
-            transform-style: preserve-3d;
-            height: 100%;
-            transform: rotateX(60deg) rotateY(-30deg);
-        }
-
-        .star {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            margin: auto;
-            width: 300px;
-            height: 300px;
-            transform-style: preserve-3d;
-            animation: starRotate 10s linear;
-            animation-iteration-count: infinite;
-        }
-
-        .star-line {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            margin: auto;
-            width: 100%;
-            height: 100%;
-            border: 1px solid #FFD700;
-            border-radius: 50%;
-        }
-
-        .star-line:nth-child(1) {
-            transform: rotateY(36deg);
-        }
-
-        .star-line:nth-child(2) {
-            transform: rotateY(72deg);
-        }
-
-        .star-line:nth-child(3) {
-            transform: rotateY(108deg);
-        }
-
-        .star-line:nth-child(4) {
-            transform: rotateY(144deg);
-        }
-
-        .star-line:nth-child(5) {
-            transform: rotateY(180deg);
-        }
-
-        .star-line:nth-child(6) {
-            transform: rotateY(216deg);
-        }
-
-        .star-line:nth-child(7) {
-            transform: rotateY(252deg);
-        }
-
-        .star-line:nth-child(8) {
-            transform: rotateY(288deg);
-        }
-
-        .star-line:nth-child(9) {
-            transform: rotateY(324deg);
-        }
-
-        .star-line:nth-child(10) {
-            transform: rotateY(360deg);
-        }
-
-        @keyframes starRotate {
-            from {
-                transform: rotateZ(0deg);
-            }
-
-            to {
-                transform: rotateZ(360deg);
-            }
-        }
+  .stage { perspective: 650px; padding: 36px; }
+  .sphere {
+    position: relative;
+    width: 160px;
+    height: 160px;
+    margin: auto;
+    transform-style: preserve-3d;
+    transform: rotateX(-18deg);
+    animation: spin 12s linear infinite;
+  }
+  .sphere i {
+    position: absolute;
+    inset: 0;
+    border: 1px solid #2461bf;
+    border-radius: 50%;
+    transform: rotateY(var(--angle));
+  }
+  @keyframes spin {
+    to { transform: rotateX(-18deg) rotateY(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sphere { animation: none; }
+  }
 </style>
+<script>
+  const sphere = document.querySelector('.sphere')
+  for (let i = 0; i < 12; i++) {
+    const ring = document.createElement('i')
+    ring.style.setProperty('--angle', i * 15 + 'deg')
+    sphere.append(ring)
+  }
+</script>
 ```
 
-看下效果：
+## 拆掉一项看看
 
-![这是图片](/img/sphere.gif "Magic Gardens")
+- 关掉 `perspective`，远近物体的投影大小不再随深度变化。
+- 把 `preserve-3d` 改成 `flat`，子元素先在父平面合成，再跟父层一起旋转。
+- 给球体本身加 `filter: grayscale(1)`。某些需要先合成后处理的属性会迫使子元素扁平化。把滤镜挪到舞台外层再试。
 
-demo 比较简单，主要是为了感受一下 preserve-3d 这个属性的使用
+[transform-style 的分组属性清单](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/transform-style) 还列出了透明度、裁剪等情况。需要真正的遮挡、光照和拾取时，可以接着读 [Three.js 场景](/docs/Base_Record/图形化/Three)。

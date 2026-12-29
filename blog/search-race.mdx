@@ -1,0 +1,96 @@
+---
+slug: search-race
+title: 搜索框里，谁改了我的结果？
+date: 2026-12-29T03:58:00
+description: 输入的是「图谱」，最后看到的却是「图」。让两次请求倒着回来，看看防抖和取消各自管什么。
+tags: [前端开发]
+image: /img/race.webp
+---
+
+输入「图」，停顿一下，再补一个「谱」。列表先给出了知识图谱、图谱建模，转眼间又混进图标、图床和图片压缩。输入框里的「谱」明明还在。
+
+<!--truncate-->
+
+import {RaceLab} from '@site/src/components/ReadingLabs';
+
+如果打开网络面板，会看到两次搜索都成功了。第一条请求用了 1.6 秒，第二条只用了 350 毫秒。服务端分别给出了正确的答案，页面把它们贴错了地方。
+
+## 故意让第一次搜索慢一点
+
+下面的实验用本地定时器模拟两次请求。两列收到的内容和顺序完全相同。左边每收到一次响应就更新列表，右边多问一句「这条响应还属于当前搜索吗？」
+
+<RaceLab />
+
+再试一次「让旧请求报错」。如果只给成功分支加了保护，你会一边看到正确结果，一边收到一条与当前搜索无关的错误提示。
+
+## 我给搜索框加了防抖，怎么还会错
+
+假设停下来 300 毫秒才发请求。输入「图」之后停了 400 毫秒，第一次请求已经出门了。补上「谱」又停了 300 毫秒，第二次请求也出门了。到了这里，防抖的工作已经做完。
+
+还有一种很诱人的修复，响应回来时比一下搜索词。依次搜「图」「图谱」「图」，第一次和第三次的词又一样了。中途如果切了筛选条件、换过页，甚至只是数据刷新了一次，最早的「图」仍然可能覆盖最新的「图」。
+
+**需要识别的是哪一次搜索。** 单个搜索框可以用递增序号，组件里的每次 Effect 也可以有自己的有效期。
+
+## 把写入权留给当前这一次
+
+下面的 Hook 接收输入框的原始值。值一变就清理上一次计时和请求，等待 300 毫秒再发起下一次。这里约定接口返回带 `items` 字段的 JSON，清空关键词时立即回到空闲状态。
+
+```jsx
+import { useEffect, useState } from 'react'
+
+export function useSearch(input) {
+  const [view, setView] = useState({ status: 'idle' })
+  const query = input.trim()
+
+  useEffect(() => {
+    if (!query) {
+      setView({ status: 'idle' })
+      return
+    }
+
+    const controller = new AbortController()
+    let active = true
+    setView({ status: 'loading' })
+
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: query })
+        const response = await fetch('/api/search?' + params, {
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error('HTTP ' + response.status)
+        const { items } = await response.json()
+        if (active) setView({ status: 'success', items })
+      } catch (error) {
+        if (active) setView({ status: 'error', error })
+      }
+    }, 300)
+
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query])
+
+  return view
+}
+```
+
+`abort()` 让支持信号的操作有机会提前结束。`active` 管的是这一轮 Effect 还能不能提交结果。即使换成不理会取消信号的本地异步函数，清理以后，旧回调也失去了写入资格。
+
+例子把加载、成功和失败放在同一个状态里。若项目里有单独的 `loading`，记得检查 `finally`。旧请求提前结束，在那里无条件清掉加载标记，新搜索就会看起来像卡住了。
+
+## 留给下次重构的三条测试
+
+我会让测试自己控制返回顺序。这样即使开发机和 CI 的网速不一样，也能重现同一个问题。
+
+| 先发生 | 后发生 | 最后应该看到 |
+| --- | --- | --- |
+| 新搜索成功 | 旧搜索成功 | 新列表 |
+| 新搜索成功 | 旧搜索失败 | 新列表，没有旧错误 |
+| 清空输入框 | 旧搜索成功 | 空闲状态 |
+
+最后一条尤其值得保留。用户删掉全部文字时，页面没有发出新请求，可用户的意图已经改变了。
+
+关于请求取消和组件清理，可以接着读 [Fetch 笔记](/docs/Web/fetch)、[React 副作用](/docs/Web/react-effects) 和 [React 文档里的请求竞态示例](https://react.dev/reference/react/useEffect#fetching-data-with-effects)。

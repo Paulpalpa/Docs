@@ -1,56 +1,71 @@
 ---
-sidebar_position: 8
+sidebar_label: Cloudflare 边缘渲染
+description: 合并 ESR 原理与 Wrangler 实践，让静态资源和动态 HTML 共用一个入口，检查路由与缓存。
 ---
 
-# Cloudflare边缘渲染
+# Cloudflare Workers 的边缘渲染实验
 
-## **核心架构与实现原理**
-Cloudflare的边缘渲染（Edge Rendering）通过其全球分布的边缘节点网络和**Cloudflare Workers**无服务器计算平台实现，将服务器端渲染（SSR）逻辑部署至靠近用户的边缘节点，从而显著降低延迟并提升性能。以下是其技术实现的详细分解：
+博客文章在构建时就可以生成完整 HTML。若只想给一个预览页面动态显示语言信息，整站改成按请求渲染并不划算。下面让静态文件照常提供访问，只把一个路径交给 Worker。
 
-### **1. 边缘节点网络与计算能力**
-- **全球分布**：Cloudflare在全球拥有超过200个边缘节点，覆盖主要网络枢纽（如美国东西海岸、欧洲、亚太地区）。这些节点通过**Anycast技术**自动路由用户请求至最优节点，确保低延迟访问。
-- **执行环境**：边缘节点支持运行JavaScript和WebAssembly代码，具备动态处理请求的能力。例如，通过WebAssembly（Wasm）编译的渲染函数可在边缘节点高效执行。
+## 三条请求路径
 
-### **2. Cloudflare Workers的核心作用**
-- **无服务器计算平台**：  
-  - **框架支持**：兼容Next.js（App Router模式）、Nuxt 3、Remix、SvelteKit等流行SSR框架，通过适配器（如`@cloudflare/next-on-pages`）将SSR代码部署至边缘节点。  
-  - **动态渲染逻辑**：在边缘节点执行JavaScript代码，生成HTML内容。例如，通过`getEdgeProps`方法在服务器端获取数据并渲染React组件。  
-  - **执行限制**：边缘节点缺乏完整的Node.js API（如`fs`、`path`），需通过API层获取数据，而非直接连接数据库。
+| 方式 | HTML 在哪里产生 | 主要等待什么 |
+| --- | --- | --- |
+| 静态生成 | 构建阶段 | 取回文件，若命中缓存可直接复用 |
+| 源站 SSR | 请求到达源站后 | 到源站的网络与数据查询 |
+| 边缘渲染 | 靠近访问者的运行环境 | 边缘处理及它依赖的远端数据 |
 
-### **3. 渲染流程与动态内容处理**
-- **用户请求流程**：  
-  1. **请求路由**：用户访问页面时，请求被路由至最近的Cloudflare边缘节点。  
-  2. **边缘渲染**：节点通过Cloudflare Workers执行SSR逻辑，生成HTML内容。例如，动态路径参数（如`/product/:id`）可触发边缘节点获取对应数据并渲染页面。  
-  3. **数据获取**：动态内容通过API请求从源站或第三方服务获取，结合缓存策略（如TTL设置）优化性能。  
-  4. **响应返回**：生成的HTML直接返回给用户，减少源站压力。  
+边缘代码若每次都串行访问远处的数据库，整体响应仍可能变慢。先记下取数据、渲染和返回各自的时间，再考虑迁移。
 
-- **流式渲染优化**：  
-  - **分块传输**：支持HTTP/2服务器推送和分块传输（Chunked Transfer），首屏内容优先传输，并行处理动态内容（如产品推荐、评论）。  
-  - **性能提升**：例如，Shopify Oxygen平台通过边缘渲染将商品详情页的Largest Contentful Paint（LCP）中位数从1.8秒优化至230毫秒。
+## 一个只在本地运行的例子
 
-### **4. 缓存策略与性能调优**
-- **多级缓存机制**：  
-  - **边缘缓存**：静态资源（如图片、JS/CSS）默认缓存，动态内容通过`Cache-Control`头设置TTL（如API数据缓存10秒）。  
-  - **源站缓存**：结合Railgun技术优化动态内容传输，减少带宽消耗。  
-- **缓存失效与更新**：  
-  - 通过`stale-while-revalidate`头实现陈旧内容继续服务，同时后台更新缓存，提升容错能力。  
-  - 手动清除缓存功能支持针对性刷新特定URL或全站缓存。  
-- **压缩与优化**：  
-  - 启用Brotli压缩，减少传输体积（JS/CSS文件平均减少21%）。  
-  - 结合Windi CSS等工具优化样式处理，提升渲染效率。
+用独立目录准备 `public/index.html`，正文写「静态首页」。在根目录创建 `wrangler.jsonc`。以下配置使用模块 Worker 和静态资源绑定。旧版的 Workers Sites 配置和控制台截图不再适用这个实验。
 
-### **5. 典型应用场景**
-- **高流量电商网站**：通过边缘渲染应对突发流量，降低源站负载。  
-- **全球化应用**：利用边缘节点分布，实现全球用户低延迟访问，支持多语言路由和区域个性化内容。  
-- **实时数据展示**：结合边缘计算和流式渲染，确保数据实时更新（如股票行情、赛事比分）。
+```json
+{
+  "name": "notes-edge-demo",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-04-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}
+```
 
-### **6. 与传统SSR的对比优势**
-| **特性**         | **传统SSR**                | **Cloudflare边缘渲染**              |
-|------------------|---------------------------|-------------------------------------|
-| **延迟**         | 依赖中心服务器，远程用户延迟高 | 边缘节点就近处理，全球平均TTFB低至48ms |
-| **并发支持**     | 中心服务器压力集中         | 分布式边缘节点支持百万级请求        |
-| **成本**         | 高源站托管成本             | 免费计划含基础配额，企业方案成本更低 |
-| **动态内容**     | 需频繁请求源站             | 边缘缓存+API数据缓存，减少源站负载   |
+创建 `src/worker.js`，只在固定路由渲染 HTML。请求头仅用来选择两段预先写好的文案。
 
-## **总结**
-Cloudflare的边缘渲染通过**全球边缘节点**、**无服务器计算平台（Workers）**、**动态内容缓存**及**流式渲染优化**，实现了高效、低延迟的SSR体验。其技术实现深度整合了现有CDN架构与边缘计算能力，适用于需要快速首屏加载和全球分布的应用场景，是现代Web应用架构的重要进化方向。
+```js
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    if (url.pathname !== '/preview') return env.ASSETS.fetch(request)
+    const language = request.headers.get('Accept-Language') || ''
+    const zh = /^zh\b/i.test(language)
+    const title = zh ? '笔记预览' : 'Notes preview'
+    return new Response('<!doctype html><h1>' + title + '</h1>', {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    })
+  },
+}
+```
+
+安装兼容本地 Node 版本的 Wrangler 4，在该目录运行 `npx wrangler dev`。访问终端给出的地址。以下假设端口是 8787。
+
+```bash
+curl -i http://localhost:8787/
+curl -i -H "Accept-Language: zh-CN" http://localhost:8787/preview
+curl -i -H "Accept-Language: en" http://localhost:8787/preview
+```
+
+第一条应返回静态文件，后两条分别返回中文和英文。这里只检查首个语言前缀，没有实现完整的语言优先级协商。
+
+## 从实验回到博客
+
+打开 `run_worker_first` 会让每个请求先进入 Worker。如果生产环境只有一条路径需要动态处理，可以按 [静态资源路由规则](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/) 缩小范围。配置参考 [资源绑定](https://developers.cloudflare.com/workers/static-assets/binding/)。
+
+本例没有更改 DNS，也不需要发布。正式环境要缓存不同语言的结果时，先确定各层如何区分变体。最容易验证的做法是给不同语言独立 URL。配合 [HTTP 缓存](/docs/Delivery/http-cache) 一起检查。
