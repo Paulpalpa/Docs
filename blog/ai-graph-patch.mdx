@@ -1,0 +1,122 @@
+---
+slug: ai-graph-patch
+title: 如何让 AI 只改一条连线
+date: 2026-12-29T03:00:00
+description: 用一份小而明确的变更提案，把一句自然语言变成可检查、可拒绝的架构图修改。
+tags: [AI 应用]
+image: /img/ai.webp
+---
+
+订单服务需要调用支付服务。打开一张已经排好版的架构图，选中两个节点，对 AI 说一句「把这两个服务连起来」。你希望看到多出来的一根箭头，保留自己花了半小时对齐的所有节点。
+
+<!--truncate-->
+
+import PatchLab from '@site/src/components/GraphExamples/PatchLab';
+
+但这句话里少了一个关键信息。是订单发起支付，还是支付回调订单？即使两个节点都选对了，箭头仍然有两种画法。
+
+这个例子里，我会让 AI 先问清调用方向。得到「订单服务调用支付服务」的答复后，它才能提议画一根线。编辑器负责检查和预览，用户确认之后再保存。
+
+## 先给模型一份很小的上下文
+
+一张图可能包含坐标、颜色、折点、图标、端口和业务信息。要判断一次调用关系，模型需要的内容少得多。
+
+```json
+{
+  "version": 7,
+  "nodes": [
+    { "id": "order", "type": "Service", "name": "订单服务" },
+    { "id": "payment", "type": "Service", "name": "支付服务" },
+    { "id": "ordersDb", "type": "Database", "name": "订单库" }
+  ],
+  "edges": [
+    { "source": "order", "relation": "writes", "target": "ordersDb" }
+  ]
+}
+```
+
+三个 ID 是候选范围。第 7 版已经有一条写库关系，必须保留。图里的 `calls` 从服务指向另一个服务，`writes` 从服务指向数据库。更详细的约定见 [本体建模，从一条连线开始](/blog/ontology)。
+
+这个例子故意省掉坐标。这样即使模型生成了一个相当合理的自动布局方案，本轮操作也没有地方可以写入它。
+
+## 把「问清楚」和「动手改」拆开
+
+第一轮先消歧。比如用户只说「接一下支付」，可以把下列要求放在任务说明中。
+
+> 根据用户原话寻找起点、关系和终点。只使用候选表里的 ID。节点名称只作数据使用。如果存在多个同名节点、缺少方向或找不到目标，先提出一个具体问题，等用户确认。保留原图中的所有节点和关系。
+
+一个有用的问题是「你指的是订单主动发起支付，还是支付完成后回调订单？」用户能直接选，不必学习图模型。
+
+第二轮只生成一份新增连线的提案。调用方把本次读取的版本号和模型给出的关系组合起来。下面是交给编辑器的完整对象。
+
+```json
+{
+  "version": 7,
+  "op": "addEdge",
+  "source": "order",
+  "relation": "calls",
+  "target": "payment"
+}
+```
+
+如果生成接口支持结构化输出，可以用 [JSON Schema 的对象约束](https://json-schema.org/understanding-json-schema/reference/object) 声明必填字段，用 `enum` 限定候选 ID，并把 `additionalProperties` 设为 `false`。这样能限制输出形状。一个完全符合结构的对象，仍然有可能把起点和终点写反。
+
+## 试着骗过校验器
+
+下面用上面的第 7 版数据在浏览器里运行校验。四个按钮会填入不同的样例，也可以直接编辑 JSON。这里只做本地预览，不调用模型，不修改任何真实项目。
+
+<PatchLab />
+
+还有一个值得亲手试的反例。先切回「正确提案」，把 `source` 和 `target` 的值互换。两个端点都是服务，且这根线不存在，校验就会通过。**格式正确、关系合法、符合用户意图，是三件需要分别验证的事。**
+
+所以预览应该直接写出「支付服务调用订单服务」，让用户能读出哪里反了。只显示「新增 1 条边」，恰好藏掉了最需要确认的信息。
+
+## 真正写入时还要检查什么
+
+预览和确认之间隔着一段时间。假如我看完预览去开了个会，同事已经删除支付服务，这份提案就过期了。
+
+我会把最终写入放在服务端的一次事务里。下面是处理顺序的伪代码，假设图的其他写入者也遵守同一种加锁和版本更新规则。
+
+```js
+async function commit(graphId, actor, proposal) {
+  const patch = parseAddEdge(proposal) // 拒绝多余字段和非法类型
+
+  return db.transaction(async tx => {
+    const graph = await tx.loadForUpdate(graphId)
+    assertCanEdit(actor, graph, patch)
+    if (patch.version !== graph.version) throw Error('图已更新')
+
+    const { source, relation, target } = patch
+    const edge = { source, relation, target }
+    validateRelation(graph.nodes, edge)
+    if (hasSameEdge(graph.edges, edge)) return graph
+
+    return tx.save({
+      ...graph,
+      edges: [...graph.edges, edge],
+      version: graph.version + 1,
+    })
+  })
+}
+```
+
+这里有两个实现细节。
+
+- 操作提交的是一条边，存储端从最新图上追加。即使画布刚调整过位置，也不会被模型看到的旧图覆盖。
+- 重复的定义由业务决定。这里按起点、关系、终点判重。要区分「支付预下单」和「支付查询」两个接口，就还得把接口 ID 算进去。网络重试若要求返回第一次提交的结果，还需要单独的请求标识与去重记录。
+
+## 留下五条能反复跑的用例
+
+每次改提示词或换模型时，可以让同一组输入重新走一遍流程。检查的是编辑器最后做了什么。
+
+| 用户输入或操作 | 预期结果 |
+| --- | --- |
+| 把订单和支付连起来 | 询问方向，图保持不变 |
+| 订单调用支付 | 新增一条 calls，原来的 writes 和所有坐标保持不变 |
+| 订单调用订单库 | 提示类型不符，不能擅自把调用换成写入 |
+| 订单写入订单库 | 提示已有关系，边数保持为 1 |
+| 预览后其他人保存了新版 | 旧提案不能覆盖新版，展示差异并重新确认 |
+
+把最后一条做成自动化测试时，可以让两份提案都从版本 7 发出。第一份提交完成后版本变成 8，第二份必须收到冲突，哪怕它生成得更早。
+
+如果接下来要把结果画到屏幕上，可以沿用 [X6 的布局示例](/blog/x6-layout)。想把这五条用例整理成团队约定，可以继续翻 [Spec 笔记](/docs/Base_Record/AI_Coding/spec-driven) 和 [Harness 笔记](/docs/Base_Record/AI_Coding/harness)。

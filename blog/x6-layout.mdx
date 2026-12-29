@@ -1,0 +1,128 @@
+---
+slug: x6-layout
+title: 用 X6 画一张会记住布局的图
+date: 2026-12-29T01:00:00
+description: 把架构图里的业务关系和节点位置分开保存，动手试试拖拽、保存和还原。
+tags: [AntV X6]
+image: /img/x6.webp
+---
+
+把订单服务往右拖 20 像素，系统架构改变了吗？如果代码评审里出现了几十行关于颜色、坐标和端口的差异，真正需要关注的那条新调用很容易就被淹没。
+
+<!--truncate-->
+
+import DiagramLab from '@site/src/components/GraphExamples/DiagramLab';
+
+我喜欢把这个问题拆成两个问题。评审的时候，能不能一眼看出谁在调用谁？第二天再打开编辑器，能不能接着昨天排好的位置画？
+
+## 先拖一下，看看哪些数据会变
+
+这张图有三块内容。订单服务调用支付服务，同时写入订单库。拖动任意一个节点，点「保存布局」，再把它拖走，最后点「还原布局」。
+
+<DiagramLab />
+
+这个小实验用的是 **AntV X6 2.18.1**，快照只在当前页面内存里保存，刷新后恢复初始状态。你还可以试试「初始位置」再「还原布局」，两次操作读的是不同的坐标表。
+
+有个细节值得注意。即使把支付服务拖到订单服务左边，箭头依然指向支付服务。**左右是排版，方向是事实。**
+
+## 哪些数据应该一起保存
+
+X6 的 [模型 API](https://x6.antv.antgroup.com/zh/api/mvc/model#fromjson) 支持用 `toJSON()` 导出画布数据，再用 `fromJSON()` 载入。只想恢复一张自由绘制的草图，直接存这份快照就很方便。
+
+架构图还要支持查询、评审、自动生成时，我会把数据拆成两份。第一份只描述组件和关系，第二份按节点 ID 记录坐标。下面用一个能直接跑起来的例子说明。
+
+新建一个普通 Vite 项目，选 vanilla 模板。在项目目录执行 `npm install @antv/x6@2.18.1`。把下面三个片段依次放进入口文件 `main.js`。
+
+```js
+import { Graph } from '@antv/x6'
+
+const nodes = [
+  { id: 'order', name: '订单服务' },
+  { id: 'payment', name: '支付服务' },
+  { id: 'ordersDb', name: '订单库' },
+]
+
+const relations = [
+  { source: 'order', relation: 'calls', target: 'payment' },
+  { source: 'order', relation: 'writes', target: 'ordersDb' },
+]
+
+const initial = {
+  order: { x: 30, y: 98 },
+  payment: { x: 360, y: 30 },
+  ordersDb: { x: 360, y: 166 },
+}
+```
+
+把「支付服务」改名为「支付中心」，只要改 `name`。如果用显示名称做主键，坐标表就查不到它，原来的两端也可能连不上了。
+
+## 从业务关系生成画布
+
+```js
+const root = document.querySelector('#app')
+root.innerHTML = `
+  <button id="save">保存布局</button>
+  <button id="restore">还原布局</button>
+  <div id="canvas"></div>
+`
+
+const graph = new Graph({
+  container: document.getElementById('canvas'),
+  width: 520,
+  height: 240,
+  translating: { restrict: true },
+  interacting: {
+    edgeMovable: false, vertexAddable: false, arrowheadMovable: false,
+  },
+})
+
+function render(layout) {
+  graph.fromJSON({
+    nodes: nodes.map(({ id, name }) => ({
+      shape: 'rect', id, label: name, width: 104, height: 44,
+      ...layout[id],
+    })),
+    edges: relations.map(({ source, relation, target }) => ({
+      shape: 'edge', source, target, labels: [relation],
+    })),
+  })
+}
+```
+
+这里的 [边](https://x6.antv.antgroup.com/zh/api/model/edge) 通过节点 ID 绑定两端。假如你存的是两对绝对坐标，节点一动，箭头就会留在原地。业务上如果还区分「发出请求」和「接收回调」两个端口，就需要把端口 ID 也带上。
+
+## 只把坐标写回去
+
+```js
+let saved = initial
+render(initial)
+
+document.getElementById('save').onclick = () => {
+  saved = Object.fromEntries(
+    graph.getNodes().map(node => [node.id, node.position()])
+  )
+}
+
+document.getElementById('restore').onclick = () => render(saved)
+```
+
+执行 `npm run dev`，拖动后保存。在浏览器里给保存函数打个断点，你会看到快照只有三对坐标。这里用固定宽度方便对照，文首的画布为了适应小屏幕，把横坐标换成了比例。
+
+例如画布宽 596，节点宽 96，节点左边缘能走 500 像素。保存在 400 的位置就记成 0.8。手机上画布宽 296 时，可移动范围变成 200，恢复出的横坐标就是 160。这样能把节点留在视口里，但窄屏上仍可能重叠。节点密集时，我会优先保留画布坐标，单独调整视口的缩放和平移。
+
+## 当旧布局遇到新版本
+
+只要图会变，恢复就可能遇到一张对不上的坐标表。
+
+| 变化 | 恢复时怎么处理 |
+| --- | --- |
+| 节点改名，ID 没变 | 用新名称和旧坐标 |
+| 新增退款服务 | 给缺少坐标的节点分配空位，保留旧节点的位置 |
+| 删除支付服务 | 忽略多出来的坐标，检查有没有边还在引用它 |
+| 新增一条调用 | 从最新关系列表绘制边，别从旧画布恢复拓扑 |
+
+这里有个很容易漏掉的测试。先保存布局，给 `relations` 增加一条反向调用，再点还原。预期画面里仍有三条边。这个测试能抓到「恢复排版时顺手撤回了业务变更」的错误。
+
+如果把画布放进 React 组件，记得在卸载时调用 `graph.dispose()`，并清理自己创建的监听器。在服务端渲染的博客里，这个示例把 X6 放到 `useEffect` 中动态加载，只有读到这篇文章时才需要画布代码。
+
+下一步可以读 [如何让 AI 只改一条连线](/blog/ai-graph-patch)，看看怎么给同一份关系数据加一道校验。早期拖拽、模板节点和事件系统的记录放在 [X6 笔记](/docs/Base_Record/图形化/X6)。

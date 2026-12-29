@@ -1,247 +1,66 @@
 ---
-sidebar_position: 1
+sidebar_label: 博客持续部署
+description: 以 Docusaurus、Jenkins 和 Nginx 为例，区分持续构建、产物归档、预览验收和回滚。
 ---
 
-# 部署 Docusaurus网站
+# 从提交到上线，静态博客如何发布
 
-## 前言
+这个站最初折腾部署时，想跑通一条简单的路线。把笔记推到 GitHub，Jenkins 收到通知，构建完成后交给 Nginx 提供访问。今天再看这条路线，我最想保留的是一个问题，线上到底跑着哪次提交生成的文件？
 
-Docusaurus 官方文档对于 build 生成的静态资源托管到服务器并没有很详细的介绍，网上也没有找到完整的最佳实践。
-刚好我对于前端工程化的知识相对薄弱，于是打算亲手实践 Docker + Jenkins + Nginx + Github WebHook 的自动化部署流程并撰写相关文档。
-![这是图片](/img/cicd.png "Magic Gardens")
+## 把发布拆成四步
 
-## 准备工作
-
-- 一台 Cent OS 7.6 云服务器
-- GitHub 中的 Docusaurus 项目
-
-## docker 安装
-
-首先执行以下命令安装依赖：
-
-```bash
-sudo -i
-yum install -y yum-utils
+```mermaid
+flowchart LR
+  Commit[提交] --> CI[构建并归档]
+  CI --> Stage[预览验收]
+  Stage --> Switch[切换入口]
+  Switch --> Health[检查线上路径]
+  Health -->|异常| Restore[切回上一版]
 ```
 
-由于国内网络限制，设置国内镜像源：
+### 1. 构建一次，保存产物
 
-```bash
-sudo yum-config-manager \ --add-repo \ https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo
+下面是 Jenkinsfile 的构建部分，假设使用能执行 shell 的构建节点，已经准备好项目匹配的 Node、Yarn Classic 和正式域名变量 `SITE_URL`，并能访问锁文件中的依赖源。
 
-sudo sed -i 's/download.docker.com/mirrors.aliyun.com\/docker-ce/g' /etc/yum.repos.d/docker-ce.repo
-```
-
-:::note
-在执行这一步时有可能会出现报错**Loaded plugins: fastestmirror**
-此时需要执行如下命令并将 enabled 修改为 0：
-
-```bash
-vim  /etc/yum/pluginconf.d/fastestmirror.conf
-```
-
-再执行这个命令将 plugins 修改为 0：
-
-```bash
-vim /etc/yum.conf
-```
-
-之后清空 yum 缓存并重启：
-
-```bash
-yum clean all
-rm -rf /var/cache/yum
-yum makecache
-```
-
-:::
-
-现在可以开始安装并启动 Docker:
-
-```bash
-sudo yum install docker-ce docker-ce-cli containerd.io
-
-sudo systemctl enable docker
-
-sudo systemctl start docker
-```
-
-简单拉取一个 demo 镜像验证 Docker 是否安装成功：
-
-```bash
-docker run --rm hello-world
-```
-
-为了方便 Docker 进行多容器的管理与配置，还需要安装 docker-compose：
-
-```bash
-sudo curl -L "https://github.com/docker/compose/releases/download/1.24.0/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
-
-sudo chmod +x /usr/local/bin/docker-compose
-
-docker-compose -v
-```
-
-:::note
-如果报错出现**sudo: docker-compose: command not found**
-说明 docker-compose 没有加入到 PATH，请执行：
-
-```bash
-sudo ln -s /usr/local/bin/docker-compose /usr/bin/docker-compose
-```
-
-再执行**docker-compose -v**即可成功看到相应的版本信息
-:::
-至此，Docker 的安装与准备就完成了。
-
-## docker-compose配置 Jenkins，nginx
-
-首先拉取 Jenkins，nginx 镜像:
-
-```bash
-docker pull nginx
-
-docker pull jenkins/jenkins:lts
-```
-
-为了方便管理，将相关配置放在同一文件夹下，我这里放到了 root 下:
-
-```bash
-mkdir //通过mkdir 建立目录如下
-
-root
- jenkins
-   + jenkins_home
- nginxcfg
-   + default.conf
- compose
-   + docker-compose.yml
-```
-配置docker-compose.yml如下，注意volumes的含义与写法：
-```bash
-version: '3'
-services:
-  docker_jenkins:
-    user: root
-    restart: always
-    image: jenkins/jenkins:lts                 # 指定服务所使用的镜像
-    container_name: jenkins                    # 容器名称
-    ports:                                     # 对外暴露的端口定义
-      - 8080:8080
-      - 50000:50000
-    volumes:                                   # 卷挂载路径
-      - /root/jenkins/jenkins_home/:/var/jenkins_home  #冒号前为刚刚创建的路径，这里要写绝对路径
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /usr/bin/docker:/usr/bin/docker
-      - /usr/local/bin/docker-compose:/usr/local/bin/docker-compose
-  docker_nginx:
-    user: root
-    restart: always
-    image: nginx
-    container_name: nginx
-    ports:
-      - 8090:80
-      - 80:80
-      - 433:433
-    volumes:
-      - /root/nginxcfg:/etc/nginx/conf.d  #用我们创建的Nginx配置去替换容器中的默认配置，冒号前为我们创建的目录的路径
-      - /root/nginxcfg/logs:/var/log/nginx  #nginx日志位置
-      - /root/doc/apps/build:/usr/share/nginx/html   #这里的配置尤其需要注意，后面Jenkins的构建产物存储在服务器中的位置
-```
-配置default.conf如下：
-```bash
-error_log  /var/log/nginx/error.log notice;
-server{ # 简单的监听80端口，指定index位置
-  listen  80;
-  root /usr/share/nginx/html;
-  index index.html index.htm;
+```groovy
+pipeline {
+  agent any
+  stages {
+    stage('Build') {
+      steps {
+        sh 'test -n "$SITE_URL"'
+        sh 'yarn install --frozen-lockfile'
+        sh 'yarn build'
+        sh 'test -s build/index.html && test -s build/docs/intro/index.html'
+        archiveArtifacts artifacts: 'build/**', fingerprint: true
+      }
+    }
+  }
 }
 ```
-至此，docker-compose配置jenkins以及nginx完成，接着我们启动docker-compose:
-```bash
-docker-compose up -d //执行启动
 
-docker-compose stop //停止
-```
-## jenkins配置
-jenkins已经启动，我们可以使用**服务器IP:8080**即可访问jenkins管理页面
-:::note
-第一次进入时需要输入密码进行初始化配置, 使用如下命令即可查看密码：
-```bash
-cat /root/jenkins/jenkins_home/secrets/initialAdminPassword
-```
-:::
-首先我们需要在在系统管理中的插件管理下安装如下两个插件：
-- Publish Over SSH
-- Generic Webhook Trigger Plugin
+开启新的构建时，记录提交号、构建号、依赖锁文件和产物位置。使用项目自己的输出目录结构，开启或关闭尾斜杠策略都可能改变文章文件的路径。上例只负责生成产物，发布凭据和正式环境切换独立管理。
 
-![这是图片](/img/jenkins_plugins.png "Magic Gardens")
+### 2. 在候选版本上验收
 
-并在系统配置下，进行Publish Over SSH相关配置如图，设置完成后可以使用Test Configuration验证是否配置正确：
+把构建目录作为站点根挂到预览服务。检查首页和至少一篇含中文路径的笔记，直接刷新，再测试导航、搜索和交互示例。用一个故意不存在的脚本路径确认返回 404。具体操作见 [浏览器回归测试](/docs/Engineering/playwright) 与 [Nginx 请求分流](/docs/Base_Record/工程化/NginxCinfig)。
 
-![这是图片](/img/ssh_config.png "Magic Gardens")
+### 3. 切换入口
 
-![这是图片](/img/ssh_server.png "Magic Gardens")
+一个可行的目录约定如下。先把完整产物放进新目录，核对文件后再切换 current 指向。静态资源按内容版本保留在可被旧页面访问的位置。
 
-接下来进行Node.js的安装（注意Node的版本），在全局工具配置下配置如图：
-
-![这是图片](/img/nodejs.png "Magic Gardens")
-
-最后一步，开始创建一个jenkins构建任务：
-
-![这是图片](/img/build.png "Magic Gardens")
-
-首先进行Git仓库的配置：
-
-![这是图片](/img/git.png "Magic Gardens")
-
-为了实现我们将代码推送到远程分支后jenkins能够进行自动构建，需要使用之前我们安装的**Generic Webhook Trigger Plugin**插件， 配置如图：
-
-![这是图片](/img/trigger.png "Magic Gardens")
-
-之后需要在GitHub仓库中进行WebHook的相关配置，重点在于URL: http://服务器IP:8080/generic-webhook-trigger/invoke?token=上图中的token
-
-![这是图片](/img/webhook.png "Magic Gardens")
-
-下一步设置构建环境为Node:
-
-![这是图片](/img/build_node.png "Magic Gardens")
-
-然后增加构建步骤为执行shell:
-
-![这是图片](/img/shell.png "Magic Gardens")
-```bash
-node -v
-npm install
-npm run build
-tar -zcvf build.tar ./build
-```
-再增加一个构建步骤为：Send files or execute commands over SSH：
-
-![这是图片](/img/send.png "Magic Gardens")
-
-```bash
-cd /root/doc/apps  #进入文件所在目录
-tar zxvf build.tar
-rm -rf build.tar 
+```text
+releases/
+  build-041/
+  build-042/
+current -> releases/build-042/
+shared-assets/
 ```
 
-## 最后
-在网址中输入服务器IP就能看到我们的文档网站了
+单独建一个 shared-assets 目录并不会自动生效。需要让资源 URL 真正指向共享存储，或者在新版的资源目录里额外保留旧文件。不要让一个失败的同步任务先清空正在被访问的目录。
 
-![这是图片](/img/web.png "Magic Gardens")
+### 4. 回滚也要验证
 
-一次前端工程的自动化部署就完成了，整个过程不算太复杂，但是对于初次接触的同学还是会有不小难度，配置过程中一些需要注意的点也都已经标明，一些可能会出现问题点以及解决方案也已经列出。由于项目本身就是静态文档网站，所以涉及到的一些配置会比较简单，配置也有很多可以优化的地方，后续也会持续的进行优化。
+先模拟「新首页能开，点开旧标签页的懒加载功能失败」。记录需要回到的构建号，切回之前的入口，复查 HTML、脚本和缓存命中。保留已经验证过的产物比临时在服务器重装依赖更容易复现。
 
-
-
-
-
-
-
-
-
-
-
-
-
+若由代码托管平台的事件触发构建，按 [GitHub 的投递验证说明](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) 校验来源，限制可发布的分支。配置细节参见 [Jenkinsfile 的归档示例](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/)。再读 [旧页面与新版本共存](/blog/release-window)。

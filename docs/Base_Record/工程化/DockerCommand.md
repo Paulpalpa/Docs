@@ -1,55 +1,52 @@
 ---
-sidebar_position: 1
+sidebar_label: Docker 静态站
+description: 区分镜像、容器与构建上下文，用本地端口映射和日志检查静态产物。
 ---
 
-# Docker基础
+# 给静态博客做一个 Docker 镜像
 
+静态博客运行时只需要把文件发给浏览器。先在构建机生成 build 目录，再将同一份产物装进镜像，就能把「构建失败」和「服务器没找到文件」分开定位。
 
-## Docker镜像基础操作
+## 只把需要的文件交给容器
 
-```bash
-docker pull [镜像名称:版本] 拉取镜像
-docker images  镜像列表
-docker rmi [镜像名称:版本] 删除镜像
-docker history [镜像名称] 镜像操作记录
-docker tag [镜像名称:版本][新镜像名称:新版本]
-docker inspect [镜像名称:版本] 查看镜像详细
-docker search [关键字] 搜索镜像
-docker login 镜像登陆
+在站点根目录运行 `yarn build`。确认 `build/index.html` 存在后，准备一个单独的 `Dockerfile.preview`。
+
+```dockerfile
+FROM nginx:alpine
+COPY build/ /usr/share/nginx/html/
 ```
 
-## Docker容器基础操作
-```bash
-docker ps -a 容器列表(所有容器)
-docker ps  查看所有(运行的)容器
-docker exec -ti <id> bash  以 bash 命令进入容器内
-docker run -ti --name [容器名称][镜像名称:版本] bash 启动容器并进入
-docker logs 查看容器日志
-docker top <container_id> 查看容器最近的一个进程
-docker run -ti --name [容器名称] -p 8080:80 [镜像名称:版本] bash  端口映射
-docker rm <container_id> 删除容器
-docker stop <container_id> 停止容器
-docker start <container_id> 开启容器
-docker restart <container_id> 重启容器
-docker inspect <container_id> 查看容器详情
-docker commit [容器名称] my_image:v1.0  容器提交为新的镜像
+这里使用基础镜像的默认站点目录进行本机预览。正式发布时按项目策略锁定镜像版本或摘要。可配套使用 `Dockerfile.preview.dockerignore` 限制上下文。
+
+```text
+**
+!build/
+!build/**
 ```
 
-## DockerFile基础操作
 ```bash
-FROM：FROM 是构建镜像的基础源镜像，该 Image 文件继承官方的 node image。
-详细说明：Dockerfile 中 FROM 是必备的指令，并且必须是第一条指令！ 它引入一个镜像作为我们要构建镜像的基础层，就好像我们首先要安装好操作系统，才可以在操作系统上面安装软件一样。
-
-RUN：后面跟的是在容器中要执行的命令。
-详细说明：每一个 RUN 指令都会新建立一层，在其上执行这些命令，我们频繁使用 RUN 指令会创建大量镜像层，然而 Union FS 是有最大层数限制的，不能超过 127 层，而且我们应该把每一层中我用文件清除，比如一些没用的依赖，来防止镜像臃肿。
-
-WORKDIR：容器的工作目录
-
-COPY：拷贝文件至容器的工作目录下，.dockerignore 指定的文件不会拷贝
-
-EXPOSE：将容器内的某个端口导出供外部访问
-
-CMD：Dockerfile 执行写一个 CMD 否则后面的会被覆盖，CMD 后面的命令是容器每次启动执行的命令，多个命令之间可以使用 && 链接，例如 CMD git pull && npm start
-详细说明:CMD 指令用来在启动容器的时候，指定默认的容器主进程的启动命令和参数。
-它有两种形式
+docker build -f Dockerfile.preview -t notes-preview:v1 .
+docker run --name notes-v1 -d -p 127.0.0.1:8080:80 notes-preview:v1
+curl -I http://127.0.0.1:8080/
+curl -IL http://127.0.0.1:8080/docs/intro
 ```
+
+镜像是模板，容器是根据模板启动的实例。重新构建同名标签不会自动改变正在运行的容器。这里的默认配置可能把目录地址重定向到带斜杠的 URL，所以第二个请求跟随重定向。
+
+## 从现象选择命令
+
+| 现象 | 检查 |
+| --- | --- |
+| 构建找不到文件 | 检查命令末尾的上下文目录和忽略文件 |
+| 浏览器连接不上 | `docker ps -a` 查状态和端口，`docker logs notes-v1` 查启动错误 |
+| 首页正常，文章刷新 404 | `docker exec notes-v1 ls /usr/share/nginx/html/docs` 查看产物布局 |
+| 访问的仍是旧版 | `docker inspect notes-v1` 对照镜像 ID 和挂载目录 |
+| 要暂停预览 | `docker stop notes-v1`，下次用 `docker start notes-v1` 恢复 |
+
+复跑实验时，旧容器即使已停也会占用名称。可以给新版本分配另一个名称和端口，同时对照两版，避免误操作已有服务。
+
+## 什么时候使用多阶段构建
+
+构建机没有统一的 Node 环境时，可以让第一阶段安装锁定依赖并构建，第二阶段通过 `COPY --from=builder` 只取产物。此时需要重新调整忽略文件，让源码进入构建上下文。本例分离构建与打包，更适合已有 CI 产物的情况。
+
+参考 [Docker 端口映射](https://docs.docker.com/reference/cli/docker/container/run/) 和 [多阶段构建](https://docs.docker.com/build/building/multi-stage/)。接着看 [同一份产物怎样从 CI 进入预览和正式环境](/docs/Practice_Record/DeployWebSite)。

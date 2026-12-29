@@ -1,107 +1,54 @@
 ---
-sidebar_position: 2
+sidebar_label: 单例的边界
+description: 比较模块单例、按编辑器创建的实例与 WeakMap 注册表，处理销毁后重建。
 ---
 
-# 单例模式
+# 单例到底应该只有一份到哪里
 
-单例模式为创建型设计模式中最基础的一种，单例模式顾名思义就是一个类仅会有一个实例，无论重复创建多少次都只会返回第一次创建的那个唯一的实例。例如浏览器中的 window 和 document 都是单例的。当项目中需要一个公共的状态，那么需要使用单例模式来保证访问一致性，例如 Antv X6 实现流程图编辑时就可以将画布 graph 采用单例模式。
+早期做流程图时，整个页面只放一张图，直接共享一个 graph 用起来很方便。现在把「修改前」和「修改后」并排显示，右侧的撤销按钮该操作哪一张？
 
-## 单例模式的实现需求点
+## 先给「唯一」加上范围
 
-- 访问时始终返回的是同一个实例
-- 自行实例化，无论是一开始加载的时候就创建好，还是在第一次被访问时
-- 一般还会提供一个 getInstance 方法用来获取它的实例
+| 共享的东西 | 合理的范围 | 错放范围的后果 |
+| --- | --- | --- |
+| 只读的节点类型表 | 同一模块实例 | 表里若放了可变对象，不同画布可能互相影响 |
+| 选区、撤销栈 | 每张画布 | 切换标签后撤销到别的文档 |
+| 服务端页面的用户信息 | 每个请求 | 不同请求可能读到彼此的数据 |
 
-![这是图片](/img/single.png "Magic Gardens")
+一个模块顶层的变量只在同一份模块实例内共享。不同标签页、不同打包副本都有可能得到各自的实例。
 
-## 单例模式的最简实现
+## 确实需要复用时，按容器索引
 
-分解了单例模式的需求点之后我们可以知道单例模式的核心点就在于**具备判断自己是否已经创建过一个实例的能力**。我们就可以进行一个单例模式的最简实现
-
-```javascript
-class Person {
-  static _instance = null;
-
-  static getInstance() {
-    if (Person._instance) {
-      // 判断是否已经有单例了
-      return Person._instance;
-    }
-    return (Person._instance = new Person());
-  }
-
-  constructor() {
-    if (Person._instance) {
-      // 判断是否已经有单例了
-      return Person._instance;
-    }
-    Person._instance = this;
-  }
-}
-
-const instance1 = new Person();
-const instance2 = Person.getInstance();
-
-console.log(schedule1 === schedule2); // true
-```
-
-## 进阶用法：单例模式的赋能
-
-在上述的例子中，单例模式的创建会与功能类原有的逻辑混杂在一起，这违背了我们在一开始提到的单一功能原则。所以我们还可以进行一点改造，将功能逻辑与单例模式的创建逻辑解耦。
-
-```javascript
-/* 功能类 */
-class Person {
-  constructor(name) {
-    this.name = name;
-    this.init();
-  }
-
-  init() {
-    this.age = 10;
-  }
-}
-
-/* 单例模式的赋能类 */
-const Singleton = (function () {
-  let _instance = null; // 存储单例
-
-  const ProxySingleton = function (name) {
-    if (_instance) return _instance; // 判断是否已有单例
-    _instance = new Person(name);
-    return _instance;
-  };
-
-  ProxySingleton.getInstance = function (name) {
-    if (_instance) return _instance;
-    _instance = new Singleton(name);
-    return _instance;
-  };
-
-  return ProxySingleton;
-})();
-```
-
-## 还能更秀：Proxy 实现单例赋能
-
-单例模式的赋能其实就是代理了功能类的创建，说到代理类的创建那么 ES6 中的 proxy 不是最为合适么，尝试用 proxy 实现单例模式的赋能。
-
-```javascript
-/* Person 类 */
-class Person {
-  constructor(name, age) {
-    this.name = name;
-    this.age = age;
-  }
-}
-
-/* 单例模式的赋能方法 */
-function Singleton(FuncClass) {
-  let _instance;
-  return new Proxy(FuncClass, {
-    construct(target, args) {
-      return _instance || (_instance = Reflect.construct(FuncClass, args)); // 使用 new FuncClass(...args) 也可以
+```js
+function canvasRegistry(create) {
+  const instances = new WeakMap()
+  return {
+    get(element) {
+      if (!instances.has(element)) instances.set(element, create(element))
+      return instances.get(element)
     },
-  });
+    release(element) {
+      if (!instances.has(element)) return
+      const instance = instances.get(element)
+      instances.delete(element)
+      instance.dispose()
+    },
+  }
 }
+
+const registry = canvasRegistry(() => ({ dispose() {} }))
+const left = {}, right = {}
+const original = registry.get(left)
+console.assert(original === registry.get(left))
+console.assert(original !== registry.get(right))
+registry.release(left)
+console.assert(original !== registry.get(left))
 ```
+
+WeakMap 让注册表不会只因持有键而强行保留容器。事件监听、计时器和 GPU 资源仍需主动释放。这里约定容器有一个明确的所有者，由它决定何时 release。多个独立持有者共享时，需要重新定义销毁协议。
+
+## 更简单的选择
+
+如果只有一个组件会创建画布，在挂载时创建，在清理函数里销毁，引用通过参数传给子组件就好。再开一个相同组件验证两边能否独立操作，是判断作用域最直接的测试。
+
+回到 [X6 的事件与清理](/docs/Base_Record/图形化/X6)，检查监听器是不是也跟着实例走了。

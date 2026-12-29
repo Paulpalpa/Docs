@@ -1,102 +1,57 @@
 ---
-sidebar_position: 2
+sidebar_label: 读写 URL 参数
+description: 用 URLSearchParams 处理重复参数、加号、分页和浏览器后退，生成可以分享的筛选链接。
 ---
 
-# URLSearchParams 处理 Url 参数解析
+# 用 URL 保存一页搜索结果
 
-对于前端而言处理 Url 参数是一个很常见的需求，目前有两种常见的处理方式：
+把搜索页地址发给同事，对方打开后却看到了第一页。查这个问题，先把地址贴到一个新窗口。如果搜索词、标签和页码有一项恢复不出来，页面就还依赖着原窗口里的状态。
 
-## split 字符串分割
+## 一把读出全部参数
 
-```javascript
-// 参数转成对象
-function queryString(str) {
-  let params = str.split("?")[1]; //截取?号后的字符串即name=itclanCoder&study=css
-  let param = params.split("&"); // 通过&符号进行分割即["name=itclanCoder", "study=css"]
-  let obj = {}; // 用一个对象存储目标值
-  for (let i = 0; i < param.length; i++) {
-    // 循环遍历截取出来的param数组
-    let paramsA = param[i].split("="); // 通过split,=继续对数组params每一项进行分割,生成数组["name", "itclanCoder"]
-    let key = paramsA[0]; // 取数组项["name", "itclanCoder"]中第0位,即name
-    let value = paramsA[1]; // 取数组项["name", "itclanCoder"]中第1位,即itclanCoder
-    obj[key] = value;
-  }
-  return obj;
-}
-console.log(queryString(baseUrlStr)); // {name: "itclanCoder", study: "css"]}
+试着解析 `?q=C%2B%2B&tag=web&tag=ai&page=3`。用 `split('&')` 分段之后还要处理转义、重复键和值里的等号。浏览器已经提供了这组操作。
+
+```js
+const url = new URL('/search?q=C%2B%2B&tag=web&tag=ai&page=3', 'https://example.org')
+const params = url.searchParams
+console.log(params.get('q'))       // C++
+console.log(params.getAll('tag'))  // ['web', 'ai']
+console.log(params.get('sort'))    // null
 ```
 
-## 正则表达式
+`get` 只取第一个值。把参数直接交给 `Object.fromEntries` 则只留下最后一个同名键。多选标签在这两种写法里都会丢数据。
 
-```javascript
-let baseUrlStr = "https://coder.itclan.cn?name=itclanCoder&study=css";
-const queryURLParameter = (url) => {
-  let regx = /([^&?=]+)=([^&?=]+)/g;
-  let obj = {};
+## 把输入约束放在入口
 
-  url.replace(regx, (...args) => {
-    if (obj[args[1]]) {
-      obj[args[1]] = Array.isArray(obj[args[1]])
-        ? obj[args[1]]
-        : [obj[args[1]]];
-      obj[args[1]].push(args[2]);
-    } else {
-      obj[args[1]] = args[2];
-    }
-  });
+页码用从 1 开始的十进制正整数。这里约定不接受前导零，过大或无法识别的数字都回到第一页。
 
-  return obj;
-};
-
-console.log(queryURLParameter(baseUrlStr)); // {name: "itclanCoder", study: "css"}
-```
-
-## URLSearchParams
-
-可以看到上述方法虽然都能实现需求，但是处理起来还是比较麻烦的，Web API 中提供了 URLSearchParams 接口可以帮助我们快速的实现从 Url 中提取 query 参数。
-URLSearchParams 是一个构造函数，会生成一个 URLSearchParams 对象， 并且遇到特殊字符它会自动帮我们 encode 和 decode。
-
-```javascript
-const paramsString = "a=1&a=2&b=%40&c=@"
-const searchParams = new URLSearchParams(paramsString);
-
-//has 返回 [`Boolean`] 判断是否存在此搜索参数
-searchParams.has("a") // true
-
-//get 获取指定搜索参数的第一个值，如果是编码过的会自动转码， 比如 b对应的值是 %40，会自动转为 @
-searchParams.get('b') // @
-
-//getAll 获取指定搜索参数的所有值，返回是一个数组
-searchParams.getAll('a') // ['1','2']
-searchParams.getAll('b') // ['@']
-
-//append 插入一个指定的键/值对作为新的搜索参数。
-searchParams.append("d", "3")
-searchParams.get('d') // '3'
-
-//set 设置一个搜索参数的新值，假如原来有多个值将删除其他所有的值。
-searchParams.getAll('a') // ['1','2']
-searchParams.set('a', '5')
-searchParams.getAll('a') // ['5']
-
-//delete 从搜索参数列表里删除指定的搜索参数及其对应的值。
-searchParams.getAll('a') // ['1','2']
-searchParams.delete('a')
-searchParams.getAll('a') // []
-
-//toString 返回搜索参数组成的字符串，可直接使用在 URL 上, 如果值有特殊字符会自动encode, 比如c 对应的 @ 会自动encode 为 %40
-searchParams.toString() // "a=1&a=2&b=%40&c=%40"
-
-//keys 返回一个iterator对象，此对象包含了键/值对的所有键名, 可以用for of 循环这个对象
-for (const key of searchParams.keys()) {
-     console.log(key); // 循环打印 'a' 'a' 'b' 'c'
+```js
+function readPage(params) {
+  const raw = params.get('page') ?? ''
+  const n = Number(raw)
+  return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(n) ? n : 1
 }
 
-// values 和 entries 方法 同 keys 方法，都返回一个iterator对象， values会包含了键/值对的所有值， entries会包含了键/值对
-
-
+function changeQuery(address, query, tags) {
+  const url = new URL(address)
+  const p = url.searchParams
+  if (query.trim()) p.set('q', query.trim())
+  else p.delete('q')
+  p.delete('tag')
+  for (const tag of new Set(tags)) p.append('tag', tag)
+  p.delete('page')
+  return url
+}
 ```
-:::note
-你如果使用react-router-dom v6版本的话，有一个 useSearchParamshook，也是基于URLSearchParams
-:::
 
+换关键词时重置分页，否则上一轮的第 8 页可能在新结果里根本不存在。保留 URL 原有的路径、其他参数和片段，方便页面上别的控件继续使用。
+
+## 复制地址和后退是两种测试
+
+- 输入过程可以用 `history.replaceState` 替换当前记录。点「搜索」明确提交时，可以用 `pushState` 新建一条记录。
+- 这两个 API 本身不会触发 `popstate`。提交后主动同步界面，浏览器前进、后退时再从地址读取。使用路由框架时优先走框架的导航入口。
+- 用无痕窗口粘贴链接，再测试「新搜索 → 下一页 → 后退」。前者查初始化，后者查历史记录。
+
+特别试一次 `C++`。直接拼接 `?q=C++` 会得到两个空格，用 `params.set('q', 'C++')` 会正确转义。参考 [URLSearchParams 编码规则](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams#preserving_plus_signs)。
+
+继续看 [筛选条件改变后，旧请求该怎么办](/docs/Web/fetch)。

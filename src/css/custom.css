@@ -1,30 +1,299 @@
-/**
- * Any CSS included here will be global. The classic template
- * bundles Infima by default. Infima is a CSS framework designed to
- * work well for content-centric websites.
- */
-
-/* You can override the default Infima variables here. */
 :root {
-  --ifm-color-primary: #2e8555;
-  --ifm-color-primary-dark: #29784c;
-  --ifm-color-primary-darker: #277148;
-  --ifm-color-primary-darkest: #205d3b;
-  --ifm-color-primary-light: #33925d;
-  --ifm-color-primary-lighter: #359962;
-  --ifm-color-primary-lightest: #3cad6e;
-  --ifm-code-font-size: 95%;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+  --ink: #122039;
+  --secondary: #47576f;
+  --muted: #627087;
+  --line: #e5eaf1;
+  --control-border: #cdd6e3;
+  --subtle: #f7f9fc;
+  --accent-soft: #eaf2ff;
+  --serif: Georgia, 'Times New Roman', serif;
+  --site-width: min(84%, 1200px);
+  --ifm-background-color: #fff;
+  --ifm-background-surface-color: #fff;
+  --ifm-font-color-base: #273448;
+  --ifm-heading-color: var(--ink);
+  --ifm-color-primary: #1d58bb;
+  --ifm-color-primary-dark: #1a4fa8;
+  --ifm-color-primary-darker: #194b9f;
+  --ifm-color-primary-darkest: #143e83;
+  --ifm-color-primary-light: #2061ce;
+  --ifm-color-primary-lighter: #2165d7;
+  --ifm-color-primary-lightest: #397ae0;
+  --ifm-font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --ifm-line-height-base: 1.75;
+  --ifm-global-radius: 8px;
+  --ifm-heading-font-weight: 700;
+  --ifm-code-font-size: 89%;
+  --ifm-navbar-height: 72px;
+  --ifm-navbar-background-color: var(--ifm-background-color);
+  --ifm-navbar-shadow: none;
+  --ifm-navbar-link-color: var(--ink);
+  --ifm-footer-background-color: var(--subtle);
+  --ifm-footer-link-color: var(--secondary);
+  --ifm-footer-color: var(--muted);
+  --ifm-menu-color: var(--secondary);
+  --ifm-menu-color-background-hover: var(--subtle);
+  --ifm-menu-color-background-active: var(--accent-soft);
+  --ifm-toc-border-color: var(--line);
+  --ifm-table-border-color: var(--line);
+  --ifm-table-stripe-background: var(--subtle);
+  --docusaurus-highlighted-code-line-bg: #2a6cca14;
 }
 
-/* For readability concerns, you should choose a lighter palette in dark mode. */
-[data-theme='dark'] {
-  --ifm-color-primary: #25c2a0;
-  --ifm-color-primary-dark: #21af90;
-  --ifm-color-primary-darker: #1fa588;
-  --ifm-color-primary-darkest: #1a8870;
-  --ifm-color-primary-light: #29d5b0;
-  --ifm-color-primary-lighter: #32d8b4;
-  --ifm-color-primary-lightest: #4fddbf;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+html[data-theme='dark'] {
+  --ink: #f1f5fc;
+  --secondary: #becce0;
+  --muted: #a1b0c6;
+  --line: #28384d;
+  --control-border: #3e516c;
+  --subtle: #142135;
+  --accent-soft: #1c3354;
+  --ifm-background-color: #0d1727;
+  --ifm-background-surface-color: #112035;
+  --ifm-font-color-base: #dae4f3;
+  --ifm-color-primary: #8ab9ff;
+  --ifm-color-primary-dark: #78aeff;
+  --ifm-color-primary-darker: #68a4ff;
+  --ifm-color-primary-darkest: #5395f7;
+  --ifm-color-primary-light: #a3c8ff;
+  --ifm-color-primary-lighter: #b4d2ff;
+  --ifm-color-primary-lightest: #d6e6ff;
+  --docusaurus-highlighted-code-line-bg: #8ab9ff25;
+}
+::selection { background: #629bec50; }
+html { scroll-behavior: smooth; }
+body:has(dialog[open]) { overflow: hidden; }
+.site-width, .navbar__inner {
+  width: var(--site-width);
+  margin-inline: auto;
+}
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ifm-color-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 650;
+  font-family: 'Segoe UI', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .17em;
+  margin: 0;
+}
+.eyebrow::before {
+  content: '';
+  width: 32px;
+  height: 2px;
+  background: currentColor;
+}
+
+/* Shared navigation */
+.navbar {
+  border-bottom: 1px solid var(--line);
+  padding-inline: 0;
+}
+.navbar__brand {
+  margin-right: clamp(32px, 4.4vw, 72px);
+  gap: 10px;
+}
+.navbar__logo { height: 36px; margin: 0; }
+[data-theme='dark'] .navbar__logo { filter: brightness(1.85) saturate(.75); }
+.navbar__title { font: bold 26px/1.25 var(--serif); letter-spacing: -.045em; }
+.navbar__link {
+  font-weight: 550;
+  font-size: 15px;
+  position: relative;
+  padding: 8px 0;
+  margin-right: clamp(23px, 2.65vw, 42px);
+}
+.navbar__link--active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 3px;
+  background: currentColor;
+}
+.navbar .navbar__items--right { gap: 14px; }
+.navbar .github-link {
+  font-size: 0;
+  padding: 0;
+  margin: 0;
+  line-height: 1;
+}
+.navbar__link.github-link svg { display: none; }
+.navbar__link.github-link::before {
+  content: '';
+  display: block;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  mask: url('/img/github.svg') center / contain no-repeat;
+}
+.navbar-sidebar .github-link { font-size: inherit; padding: var(--ifm-menu-link-padding-vertical) var(--ifm-menu-link-padding-horizontal); }
+.navbar-sidebar__brand { gap: 4px; }
+.footer {
+  padding: 26px 0;
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+}
+.footer .container { max-width: none; width: var(--site-width); padding: 0; display: flex; justify-content: space-between; align-items: center; }
+.footer__links { margin: 0; order: 1; }
+.footer__link-separator { color: var(--control-border); padding: 0 10px; }
+
+/* Shared page width for navigation, articles and notes. */
+@media (min-width: 1441px) {
+  :root {
+    --site-width: min(50% + 480px, 1560px);
+    --wide-column-gap: clamp(28px, 1.8vw, 36px);
+  }
+}
+
+/* Long-form reading */
+.theme-doc-sidebar-menu, .table-of-contents { font-size: 14px; }
+.theme-doc-sidebar-menu .menu__link { padding-block: 9px; line-height: 1.45; }
+.theme-doc-breadcrumbs { margin: 10px 0 24px; }
+.theme-doc-markdown { padding-top: 6px; }
+.markdown {
+  font-size: 16px;
+  line-height: 1.95;
+  overflow-wrap: anywhere;
+}
+.markdown h1, .markdown h2, .markdown h3 {
+  line-height: 1.45;
+  letter-spacing: -.016em;
+}
+.markdown h1:first-child,
+.docs-wrapper main header h1 { font-size: clamp(1.9rem, 3vw, 2.45rem); margin-bottom: 20px; }
+.markdown > h2 { font-size: clamp(1.35rem, 2vw, 1.6rem); margin: 1.8em 0 .7em; }
+.markdown > h3 { font-size: 1.23rem; margin: 1.65em 0 .7em; }
+.markdown p a, .markdown li a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--control-border);
+  text-underline-offset: 4px;
+}
+.markdown blockquote {
+  padding: 14px 20px;
+  background: var(--subtle);
+  border-left: 3px solid var(--ifm-color-primary);
+  color: var(--secondary);
+  border-radius: 0 8px 8px 0;
+}
+.markdown img { border-radius: 8px; }
+.flowchart {
+  margin: 24px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.flowchart > div {
+  overflow-x: auto;
+  background: var(--subtle);
+}
+.flowchart img { display: block; max-width: none; margin-inline: auto; }
+.flowchart source + img { max-width: 100%; }
+[data-theme='dark'] .flowchart img { filter: invert(1) hue-rotate(180deg); }
+.flowchart details {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 8px 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.flowchart summary { cursor: pointer; }
+.article-mobile-toc { margin-bottom: 24px; }
+.markdown pre { font-size: 14px; line-height: 1.72; }
+.markdown div[class*='codeBlockContainer'] {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: none;
+}
+.markdown table { font-size: 14px; line-height: 1.7; overflow-wrap: normal; }
+.docs-doc-id-intro .markdown table { display: table; width: 100%; }
+.markdown th { text-align: left; background: var(--subtle); white-space: nowrap; }
+.markdown td { min-width: 6em; }
+.markdown th, .markdown td { padding: 10px 14px; }
+.markdown :not(pre) > code { border-color: var(--line); background: var(--subtle); }
+.pagination-nav__link { border-radius: 10px; border-color: var(--line); }
+.pagination-nav__sublabel { color: var(--muted); margin-bottom: 4px; }
+@media (min-width: 997px) {
+  .article-mobile-toc { display: none; }
+
+  /* Align the whole notes layout with the navbar, including the sticky sidebar. */
+  .docs-wrapper .main-wrapper {
+    --doc-sidebar-width: clamp(204px, 14vw, 288px);
+    --notes-toc-width: clamp(156px, 12vw, 264px);
+    --notes-gap: clamp(24px, 2.4vw, 48px);
+    --notes-top: clamp(26px, 1.7vw, 34px);
+    width: var(--site-width);
+    margin-inline: auto;
+  }
+  .docs-wrapper .theme-doc-sidebar-container { border-right: none; }
+  .theme-doc-sidebar-container .menu { padding: var(--notes-top) 0 24px; }
+  .theme-doc-sidebar-menu {
+    padding-right: clamp(12px, 1vw, 20px);
+    border-right: 1px solid var(--line);
+  }
+  .theme-doc-sidebar-menu .menu__caret::before {
+    width: 1rem;
+    height: 1rem;
+    background-size: 1.5rem;
+  }
+  .docs-wrapper main > .container {
+    max-width: none;
+    padding: var(--notes-top) 0 54px var(--notes-gap) !important;
+  }
+  .docs-wrapper main > .container > .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--notes-toc-width);
+    column-gap: var(--notes-gap);
+    margin-inline: 0;
+  }
+  .docs-wrapper main > .container > .row > .col {
+    min-width: 0;
+    max-width: none !important;
+    padding-inline: 0;
+  }
+  /* Category indexes omit the TOC but keep the same reading column. */
+  .docs-wrapper main > .container > :not(.row) {
+    max-width: calc(100% - var(--notes-gap) - var(--notes-toc-width)) !important;
+  }
+  .docs-wrapper .theme-doc-breadcrumbs { margin-top: 0; }
+  .docs-wrapper .theme-doc-toc-desktop {
+    top: calc(var(--ifm-navbar-height) + var(--notes-top));
+    max-height: calc(100vh - var(--ifm-navbar-height) - 2 * var(--notes-top));
+  }
+  .theme-doc-toc-desktop .table-of-contents { padding-block: 2px; }
+  .theme-doc-toc-desktop .table-of-contents__link { text-wrap: balance; }
+}
+@media (max-width: 1200px) {
+  :root { --site-width: 90%; }
+}
+@media (max-width: 996px) {
+  :root { --ifm-navbar-height: 62px; --site-width: calc(100% - 44px); }
+  .navbar__brand { margin-right: 0; gap: 7px; }
+  .navbar__toggle { margin-right: 15px; }
+  .navbar__title { font-size: 22px; }
+  .navbar__logo { height: 30px; }
+  .navbar__inner { position: relative; }
+  .navbar__items--right > div[class*='searchBox'] { right: 0; }
+  .navbar-sidebar__brand .navbar__brand { margin-right: auto; }
+  .eyebrow { font-size: 11px; }
+}
+@media (max-width: 600px) {
+  .docs-doc-id-intro .markdown table { display: block; }
+  .footer .container { flex-direction: column-reverse; gap: 12px; }
+  .markdown pre { font-size: 13px; }
+  .markdown > h2 { margin-top: 1.7em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: 0s !important; }
 }

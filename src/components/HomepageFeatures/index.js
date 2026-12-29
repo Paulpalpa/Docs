@@ -1,62 +1,23 @@
 import React from 'react';
-import clsx from 'clsx';
+import Link from '@docusaurus/Link';
+import {usePluginData} from '@docusaurus/useGlobalData';
+import Icon from '../Icon';
 import styles from './styles.module.css';
 
-const FeatureList = [
-  {
-    title: '学习记录',
-    Svg: require('@site/static/img/undraw_docusaurus_mountain.svg').default,
-    description: (
-      <>
-       记录前端学习日常
-      </>
-    ),
-  },
-  {
-    title: '知识分享',
-    Svg: require('@site/static/img/undraw_docusaurus_tree.svg').default,
-    description: (
-      <>
-        分享前端知识技巧
-      </>
-    ),
-  },
-  // {
-  //   title: 'Powered by React',
-  //   Svg: require('@site/static/img/undraw_docusaurus_react.svg').default,
-  //   description: (
-  //     <>
-  //       Extend or customize your website layout by reusing React. Docusaurus can
-  //       be extended while reusing the same header and footer.
-  //     </>
-  //   ),
-  // },
-];
-
-function Feature({Svg, title, description}) {
-  return (
-    <div className={clsx('col col--6')}>
-      <div className="text--center">
-        <Svg className={styles.featureSvg} role="img" />
-      </div>
-      <div className="text--center padding-horiz--md">
-        <h3>{title}</h3>
-        <p>{description}</p>
-      </div>
-    </div>
-  );
-}
-
 export default function HomepageFeatures() {
+  const {sections} = usePluginData('reading-index');
   return (
-    <section id="features" className={styles.features}>
-      <div className="container">
-        <div className="row">
-          {FeatureList.map((props, idx) => (
-            <Feature key={idx} {...props} />
-          ))}
-        </div>
-      </div>
-    </section>
+    <div className={styles.topics}>
+      {sections.map(({icon, label, summary, permalink}) => (
+        <Link key={permalink} to={permalink}>
+          <Icon name={icon} size={24} />
+          <div>
+            <h3>{label}</h3>
+            <p>{summary}</p>
+          </div>
+          <Icon name="arrow" />
+        </Link>
+      ))}
+    </div>
   );
 }

@@ -1,151 +1,75 @@
 ---
-sidebar_position: 7
+sidebar_label: 构建产物对比
+description: 用三个独立输出目录验证 mode、NODE_ENV、环境变量与压缩的关系。
 ---
 
-# Vite 打包差异检测
+# Vite 构建对照实验
 
-## 一、核心步骤概述
-1. **生成不同环境的打包文件**
-2. **对比文件结构与内容差异**
-3. **使用可视化工具分析打包结果**
-4. **验证环境变量与配置差异**
-5. **测试关键功能与资源加载**
+开发环境的接口地址进了正式包，先别猜是压缩器出了问题。把「读取哪份配置」与「是否压缩代码」分开，一轮实验只改一件事。
 
-## 二、详细操作指南
+## 准备两份配置
 
-### 1. 生成不同环境的打包文件
-#### 生产模式打包
-```bash
-# 默认使用 .env.production 配置
-vite build
-```
-- 输出目录：`dist`（默认）
-- 特性：代码压缩、资源优化、哈希命名、分割 chunks
+沿用 [两个文件的 Vite 示例](/docs/Practice_Record/Vite)，在项目根目录新建两个文件。
 
-#### 开发模式模拟打包
-```bash
-# 强制使用开发环境配置生成构建文件
-vite build --mode development
-```
-- 输出目录：`dist_dev`（需手动指定或重命名）
-- 特性：未压缩代码、保留调试信息、开发环境配置
-
-### 2. 对比文件差异
-#### 使用 `diff` 命令对比目录
-```bash
-# 比较生产与开发构建结果
-diff -r dist dist_dev
-```
-- **关键差异点**：
-  - 资源路径（如 `base` 配置）
-  - 压缩后的代码体积
-  - 环境变量替换（如 `VITE_API_URL`）
-  - 依赖模块分割方式
-
-### 3. 可视化打包分析
-#### 安装分析工具
-```bash
-npm install rollup-plugin-visualizer --save-dev
-```
-
-#### 配置 Vite
-```javascript
-// vite.config.js
-import { visualizer } from 'rollup-plugin-visualizer';
-
-export default defineConfig({
-  plugins: [
-    visualizer({
-      filename: 'stats.html', // 生成分析文件
-      open: true,            // 自动打开浏览器
-      gzipSize: true,        // 显示 gzip 压缩后大小
-      brotliSize: true       // 显示 brotli 压缩后大小
-    })
-  ]
-});
-```
-
-#### 生成分析报告
-```bash
-# 生产模式分析
-vite build
-
-# 开发模式分析
-vite build --mode development
-```
-- **分析重点**：
-  - 模块依赖树结构
-  - 重复依赖引入
-  - 未压缩/压缩后的体积对比
-  - 第三方库影响（如 `lodash`、`moment`）
-
-### 4. 环境变量与配置验证
-#### 环境文件配置示例
-```plaintext
-# .env.development
-VITE_API_URL=/dev-api
-VITE_ENV=development
-
+```text
 # .env.production
-VITE_API_URL=https://api.prod.com
-VITE_ENV=production
+VITE_API_URL=https://api.example.org
 ```
 
-#### 验证环境变量加载
-```javascript
-// 在代码中检查环境变量
-console.log('API URL:', import.meta.env.VITE_API_URL);
-console.log('Environment:', import.meta.env.VITE_ENV);
+```text
+# .env.development
+VITE_API_URL=http://localhost:4000
 ```
 
-### 5. 功能与资源加载测试
-#### 模拟线上环境运行
+先确认命令行没有预设 `NODE_ENV` 和 `VITE_API_URL`，再检查本地覆盖文件。已存在的进程环境变量会影响实验。以 `VITE_` 开头并在客户端引用的值会进入构建结果，不能放私密凭据。
+
+## 用同一份源码构建三次
+
+在独立实验目录操作。输出目录由构建工具管理，里面不要混放手写文件。
+
 ```bash
-npx serve dist -p 3000
-```
-- **测试项**：
-  - 路由跳转（确保 404 页面配置正确）
-  - 图片/字体资源加载（相对路径验证）
-  - API 请求地址（生产环境是否指向正确域名）
-  - 控制台错误（生产模式是否隐藏源码）
-
-### 6. 高级场景处理
-#### 多环境配置示例
-```plaintext
-# .env.test
-VITE_API_URL=https://api.test.com
-VITE_ENV=test
+npx vite build --outDir dist-prod
+npx vite build --mode development --outDir dist-mode
+npx vite build --mode development --minify false --outDir dist-readable
 ```
 
-#### 自定义构建命令
-```json
-// package.json
-{
-  "scripts": {
-    "build:test": "vite build --mode test",
-    "build:prod": "vite build --mode production"
+| 目录 | MODE | PROD | API 地址 | 压缩 |
+| --- | --- | --- | --- | --- |
+| dist-prod | production | true | api.example.org | 使用构建默认值 |
+| dist-mode | development | true | localhost:4000 | 使用构建默认值 |
+| dist-readable | development | true | localhost:4000 | 显式关闭 |
+
+这里假定没有额外插件和配置干预。`--mode development` 选择开发模式的环境文件，`vite build` 仍然在执行构建。`NODE_ENV` 会影响 `PROD` 和 `DEV`，不能仅凭 MODE 判断。
+
+## 验收三份产物
+
+分别执行 `npx vite preview --outDir dist-prod`，再把目录换成另外两个。点击「读取配置」确认按钮实际显示的值。比较第二、三组时，观察 JS 是否便于阅读，不能只比较文件名中的散列值。
+
+还可以保存下面的脚本为 `sizes.mjs`，用 `node sizes.mjs` 统计示例中入口目录的 JS 文件。磁盘字节数和 gzip 后的大小是两个不同指标。
+
+```js
+import { readdirSync, readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+
+for (const dir of ['dist-prod', 'dist-mode', 'dist-readable']) {
+  for (const name of readdirSync(dir + '/assets')) {
+    if (!name.endsWith('.js')) continue
+    const bytes = readFileSync(dir + '/assets/' + name)
+    console.log(dir, name, bytes.length, gzipSync(bytes).length)
   }
 }
 ```
 
-## 三、预期结果与差异点总结
-| **差异维度**       | **开发模式**                  | **生产模式**                  |
-|--------------------|-------------------------------|-------------------------------|
-| **代码压缩**       | 未压缩，保留注释与空格        | 压缩（Terser/esbuild）        |
-| **资源路径**       | 绝对路径（开发服务器修正）    | 相对路径或 `base` 配置路径    |
-| **环境变量**       | 加载 `.env.development`       | 加载 `.env.production`        |
-| **错误提示**       | 详细源码与堆栈信息            | 压缩后的错误信息              |
-| **模块分割**       | 按需加载，未优化              | 自动代码分割，公共依赖提取    |
-| **资源处理**       | 未压缩图片/字体               | 压缩图片，字体子集化          |
+### 一份可对照的实验记录
 
-## 四、常见问题解决
-1. **生产环境资源 404**  
-   - 检查 `base` 配置是否与部署路径一致（如子目录部署需设置 `base: '/subdir/'`）
+在 Node 18.12.0 和 Vite 5.4.21 下运行上面的两文件示例，得到以下结果。每个目录只有一个 JS 文件，单位为字节。
 
-2. **环境变量未加载**  
-   - 确保变量名以 `VITE_` 开头，且在对应 `.env` 文件中定义
+| 输出 | 原始大小 | gzip 后 |
+| --- | ---: | ---: |
+| dist-prod | 897 | 494 |
+| dist-mode | 896 | 500 |
+| dist-readable | 1494 | 630 |
 
-3. **构建体积过大**  
-   - 使用分析工具定位大文件，按需引入依赖（如 `lodash-es` 替代 `lodash`）
+第二组换了接口地址，体积只差 1 字节，压缩后反而大了 6 字节。把压缩选项单独关掉才看到明显的差别。这组数只描述这次实验，重新安装依赖后不必逐字节相同。
 
-通过以上步骤，可系统化检测并解决 Vite 在不同环境下的打包差异问题，确保线上部署的稳定性和性能优化。
+如果同一组构建在 CI 上不同，先记录提交号、Node 版本、依赖锁文件、命令和环境变量来源。关于模式和覆盖顺序，见 [Vite 环境变量文档](https://vite.dev/guide/env-and-mode)。

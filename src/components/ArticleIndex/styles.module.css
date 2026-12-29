@@ -1,0 +1,25 @@
+.list { padding-block: clamp(40px, 5vw, 76px) 80px; }
+.list h1 { font-size: clamp(32px, 3vw, 45px); margin: 14px 0 28px; }
+.list nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.list nav a {
+  padding-bottom: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--secondary);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.list nav a[aria-current], .list nav a:hover {
+  color: var(--ifm-color-primary);
+  border-color: currentColor;
+}
+@media (max-width: 480px) {
+  .list nav { gap: 10px 16px; }
+  .list nav a { font-size: 14px; }
+}
