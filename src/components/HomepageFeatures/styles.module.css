@@ -18,6 +18,26 @@
 .topics p { margin: 0; color: var(--secondary); font-size: 14px; }
 .topics svg { flex-shrink: 0; }
 .topics svg:last-child { margin-left: auto; color: var(--muted); }
+@media (min-width: 1441px) {
+  .topics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px var(--wide-column-gap);
+  }
+  .topics a {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-content: start;
+    gap: 8px 12px;
+    padding: 22px clamp(18px, 1.2vw, 24px);
+  }
+  .topics a > div { display: contents; }
+  .topics h3 { margin: 0; }
+  .topics p {
+    grid-area: 2 / 1 / 3 / -1;
+    font-size: clamp(14px, .85vw, 15px);
+    text-wrap: balance;
+  }
+}
 @media (max-width: 760px) {
   .topics { grid-template-columns: 1fr; gap: 12px; }
   .topics a { padding: 16px; gap: 14px; }

@@ -143,8 +143,15 @@ body:has(dialog[open]) { overflow: hidden; }
 .footer__links { margin: 0; order: 1; }
 .footer__link-separator { color: var(--control-border); padding: 0 10px; }
 
+/* Shared page width for navigation, articles and notes. */
+@media (min-width: 1441px) {
+  :root {
+    --site-width: min(50% + 480px, 1560px);
+    --wide-column-gap: clamp(28px, 1.8vw, 36px);
+  }
+}
+
 /* Long-form reading */
-.theme-doc-sidebar-container { border-color: var(--line) !important; }
 .theme-doc-sidebar-menu, .table-of-contents { font-size: 14px; }
 .theme-doc-sidebar-menu .menu__link { padding-block: 9px; line-height: 1.45; }
 .theme-doc-breadcrumbs { margin: 10px 0 24px; }
@@ -159,7 +166,7 @@ body:has(dialog[open]) { overflow: hidden; }
   letter-spacing: -.016em;
 }
 .markdown h1:first-child,
-main[class*='docMainContainer'] header h1 { font-size: clamp(1.9rem, 3vw, 2.45rem); margin-bottom: 20px; }
+.docs-wrapper main header h1 { font-size: clamp(1.9rem, 3vw, 2.45rem); margin-bottom: 20px; }
 .markdown > h2 { font-size: clamp(1.35rem, 2vw, 1.6rem); margin: 1.8em 0 .7em; }
 .markdown > h3 { font-size: 1.23rem; margin: 1.65em 0 .7em; }
 .markdown p a, .markdown li a {
@@ -218,9 +225,53 @@ main[class*='docMainContainer'] header h1 { font-size: clamp(1.9rem, 3vw, 2.45re
 .pagination-nav__sublabel { color: var(--muted); margin-bottom: 4px; }
 @media (min-width: 997px) {
   .article-mobile-toc { display: none; }
-  .theme-doc-sidebar-menu { padding: 16px 8px; }
-  main[class*='docMainContainer'] .container { padding: 26px clamp(24px, 3vw, 52px) 54px !important; }
-  main[class*='docMainContainer'] .row > .col:first-child { min-width: 0; }
+
+  /* Align the whole notes layout with the navbar, including the sticky sidebar. */
+  .docs-wrapper .main-wrapper {
+    --doc-sidebar-width: clamp(204px, 14vw, 288px);
+    --notes-toc-width: clamp(156px, 12vw, 264px);
+    --notes-gap: clamp(24px, 2.4vw, 48px);
+    --notes-top: clamp(26px, 1.7vw, 34px);
+    width: var(--site-width);
+    margin-inline: auto;
+  }
+  .docs-wrapper .theme-doc-sidebar-container { border-right: none; }
+  .theme-doc-sidebar-container .menu { padding: var(--notes-top) 0 24px; }
+  .theme-doc-sidebar-menu {
+    padding-right: clamp(12px, 1vw, 20px);
+    border-right: 1px solid var(--line);
+  }
+  .theme-doc-sidebar-menu .menu__caret::before {
+    width: 1rem;
+    height: 1rem;
+    background-size: 1.5rem;
+  }
+  .docs-wrapper main > .container {
+    max-width: none;
+    padding: var(--notes-top) 0 54px var(--notes-gap) !important;
+  }
+  .docs-wrapper main > .container > .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--notes-toc-width);
+    column-gap: var(--notes-gap);
+    margin-inline: 0;
+  }
+  .docs-wrapper main > .container > .row > .col {
+    min-width: 0;
+    max-width: none !important;
+    padding-inline: 0;
+  }
+  /* Category indexes omit the TOC but keep the same reading column. */
+  .docs-wrapper main > .container > :not(.row) {
+    max-width: calc(100% - var(--notes-gap) - var(--notes-toc-width)) !important;
+  }
+  .docs-wrapper .theme-doc-breadcrumbs { margin-top: 0; }
+  .docs-wrapper .theme-doc-toc-desktop {
+    top: calc(var(--ifm-navbar-height) + var(--notes-top));
+    max-height: calc(100vh - var(--ifm-navbar-height) - 2 * var(--notes-top));
+  }
+  .theme-doc-toc-desktop .table-of-contents { padding-block: 2px; }
+  .theme-doc-toc-desktop .table-of-contents__link { text-wrap: balance; }
 }
 @media (max-width: 1200px) {
   :root { --site-width: 90%; }

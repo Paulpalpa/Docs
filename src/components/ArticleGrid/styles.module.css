@@ -61,6 +61,13 @@
   color: var(--secondary);
   line-height: 1.8;
 }
+@media (min-width: 1441px) {
+  .grid { column-gap: var(--wide-column-gap); }
+  .cover { aspect-ratio: 2.28; }
+  .meta { font-size: 14px; }
+  .card h3 { font-size: clamp(21px, 1.25vw, 23px); }
+  .card p { font-size: 16px; text-wrap: pretty; }
+}
 @media (max-width: 996px) {
   .grid { gap: 32px 18px; }
   .meta { gap: 8px; font-size: 12px; }

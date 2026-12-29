@@ -23,25 +23,23 @@ function Section({id, title, to, more, children}) {
 export default function Home() {
   const {posts} = usePluginData('reading-index');
   return (
-    <Layout title="Paul 的前端小站" description="记录前端开发中的实践与思考，探索 AI 应用、本体建模与图可视化。">
+    <Layout title="Paul" description="记录前端开发中的实践与思考，探索 AI 应用、本体建模与图可视化。">
       <main>
         <header className={styles.hero}>
           <img className={styles.panorama} src={useBaseUrl('/img/fuji.webp')}
             width="2172" height="724" alt="" />
-          <div className="site-width">
-            <div className={styles.intro}>
-              <p className="eyebrow" lang="en">Frontend Journal</p>
-              <h1><span>Paul</span> 的前端小站</h1>
-              <p className={styles.description}>
-                记录前端开发中的实践与思考，<br />
-                探索 AI 应用、本体建模与图可视化。
-              </p>
-              <div className={styles.actions}>
-                <a className={styles.primary} href="#articles">
-                  开始阅读 <Icon name="down" size={17} />
-                </a>
-                <Link to="/docs/intro"><Icon name="book" /> 知识笔记</Link>
-              </div>
+          <div className={'site-width ' + styles.intro}>
+            <p className="eyebrow" lang="en">Frontend Journal</p>
+            <h1><span>Paul</span></h1>
+            <p className={styles.description}>
+              记录前端开发中的实践与思考，<br />
+              探索 AI 应用、本体建模与图可视化。
+            </p>
+            <div className={styles.actions}>
+              <a className={styles.primary} href="#articles">
+                开始阅读 <Icon name="down" size={17} />
+              </a>
+              <Link to="/docs/intro"><Icon name="book" /> 知识笔记</Link>
             </div>
           </div>
         </header>

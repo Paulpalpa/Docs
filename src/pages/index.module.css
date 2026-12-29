@@ -30,15 +30,6 @@
   font: bold 1.15em/1.05 var(--serif);
   letter-spacing: -.055em;
 }
-.intro h1::after {
-  content: '';
-  display: inline-block;
-  width: .14em;
-  height: .14em;
-  margin-left: .12em;
-  border-radius: 50%;
-  background: var(--ifm-color-primary);
-}
 .description {
   font-size: clamp(17px, 1.24vw, 20px);
   line-height: 1.85;
@@ -105,11 +96,33 @@
   mix-blend-mode: screen;
 }
 [data-theme='dark'] .hero {background: var(--ifm-background-color);}
-@media (min-width: 1460px) {
-  .panorama { left: calc(50% - 350px); }
-}
-@media (min-width: 2100px) {
-  .panorama { width: calc(50% + 350px); object-fit: cover; object-position: 50% 27%; }
+@media (min-width: 1441px) {
+  .hero {
+    display: grid;
+    width: var(--site-width);
+    min-height: 0;
+    margin: clamp(32px, 2.25vw, 48px) auto 0;
+    border-bottom: 0;
+    border-radius: 0 16px 16px 0;
+  }
+  /* The panorama sets the row height at its native 3:1 ratio. */
+  .panorama {
+    grid-area: 1 / 1;
+    position: static;
+    justify-self: end;
+    width: 80%;
+    height: auto;
+  }
+  .hero .intro {
+    grid-area: 1 / 1;
+    width: 100%;
+    padding: 16px 0 22px;
+  }
+  .intro h1 { font-size: clamp(56px, 3.4vw, 66px); letter-spacing: -.032em; }
+  .description { font-size: clamp(18px, 1.1vw, 20px); }
+  .section { padding-top: clamp(40px, 2.5vw, 54px); }
+  .heading h2 { font-size: clamp(26px, 1.55vw, 30px); }
+  .heading a { font-size: 16px; }
 }
 @media (min-width: 761px) and (max-width: 1120px) {
   .panorama { left: 22%; }
